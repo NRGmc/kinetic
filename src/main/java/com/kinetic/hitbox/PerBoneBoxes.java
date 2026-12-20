@@ -201,6 +201,19 @@ public final class PerBoneBoxes {
      */
     public static RigTemplate bakePerCube(String key, List<Bone> bones,
                                           double widthScale, double heightScale) {
+        return bakePerCube(key, bones, widthScale, heightScale, true);
+    }
+
+    /**
+     * 每立方体一个盒，可选择只烘焙内层皮肤（{@code includeOuterLayer=false}）或包含外层叠加层。
+     *
+     * <p>外层叠加层取自内置玩家模型的 Hat / Jacket / *Sleeve / *Pants 骨骼，以及同一骨骼内
+     * 与未膨胀基础立方体重合的膨胀副本（2_steve 的 UpBody 外套）。手部虽然也有 inflate，
+     * 但没有未膨胀副本且不是叠加层骨骼，不能仅凭 inflate 判定。
+     */
+    public static RigTemplate bakePerCube(String key, List<Bone> bones,
+                                          double widthScale, double heightScale,
+                                          boolean includeOuterLayer) {
         requireUniform(widthScale, heightScale);
         java.util.Map<String, String> parents = checkedParents(bones);
         Map<String, Integer> index = new HashMap<>();
@@ -221,7 +234,17 @@ public final class PerBoneBoxes {
                 List<RigBox> boxes = new ArrayList<>();
         for (Bone bone : bones) {
             HitPart part = partOf(bone.name, parents);
-            for (double[] range : ranges(bone)) {
+            if (bone.cubes == null) {
+                continue;
+            }
+            for (Cube cube : bone.cubes) {
+                if (!includeOuterLayer && isOuterLayer(bone, cube)) {
+                    continue;
+                }
+                double[] range = range(cube, bone);
+                if (range == null) {
+                    continue;
+                }
                 boxes.add(new RigBox(index.get(bone.name),
                         (range[0] + range[3]) / 2, (range[1] + range[4]) / 2,
                         (range[2] + range[5]) / 2,
@@ -305,6 +328,40 @@ public final class PerBoneBoxes {
         if (ra != rb) {
             parent[rb] = ra;
         }
+    }
+
+    /**
+     * 是否为外层皮肤叠加立方体。只对内置玩家模型使用的命名/重复几何约定负责：
+     * Hat、Jacket、袖子、裤腿，以及同一骨骼内与未膨胀基础立方体重合的外套副本。
+     */
+    static boolean isOuterLayer(Bone bone, Cube cube) {
+        String name = normalize(bone.name);
+        if (name.endsWith("hand") || name.endsWith("foot")) {
+            return false;
+        }
+        if (name.equals("hat") || name.equals("jacket")
+                || name.endsWith("sleeve") || name.endsWith("pants")) {
+            return true;
+        }
+        if (cube.inflate == null || cube.inflate <= 0 || bone.cubes == null) {
+            return false;
+        }
+        for (Cube other : bone.cubes) {
+            if (other == cube) {
+                continue;
+            }
+            if ((other.inflate == null || other.inflate == 0)
+                    && sameGeometry(cube, other)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean sameGeometry(Cube a, Cube b) {
+        return a.origin != null && b.origin != null && a.size != null && b.size != null
+                && java.util.Arrays.equals(a.origin, b.origin)
+                && java.util.Arrays.equals(a.size, b.size);
     }
 
     /** 该骨骼全部可用立方体的区间列表。 */

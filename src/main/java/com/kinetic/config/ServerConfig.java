@@ -13,6 +13,7 @@ public class ServerConfig {
     public static ForgeConfigSpec.BooleanValue RESTRICTED_AUTH;
     public static ForgeConfigSpec.BooleanValue LOW_BANDWIDTH_USAGE;
     public static ForgeConfigSpec.BooleanValue CAN_SWITCH_MODEL;
+    public static ForgeConfigSpec.BooleanValue PLAYER_HITBOX_OUTER_SKIN;
     public static ForgeConfigSpec.ConfigValue<String> DEFAULT_MODEL_PATH;
     public static ForgeConfigSpec.ConfigValue<String> DEFAULT_MODEL_TEXTURE;
 
@@ -46,6 +47,10 @@ public class ServerConfig {
 
         builder.comment("Whether or not players are allowed to switch models");
         CAN_SWITCH_MODEL = builder.define("CanSwitchModel", true);
+
+        builder.comment("Use the outer skin layer (hat, jacket, sleeves, pants) as the player projectile hit shape boundary.");
+        builder.comment("false (default): inner skin / base body only. true: include the outer overlay cubes.");
+        PLAYER_HITBOX_OUTER_SKIN = builder.define("PlayerHitboxOuterSkin", false);
 
         builder.comment("Relative model paths that are not displayed on the client model selection screen");
         builder.comment("Example: [\"model.mxc\", \"pack/private/legacy.kinetic\"]");

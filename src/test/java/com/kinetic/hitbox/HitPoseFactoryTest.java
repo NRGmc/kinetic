@@ -109,8 +109,44 @@ class HitPoseFactoryTest {
         assertNotNull(prone);
         assertNotNull(ProjectilePlayerHitQuery.raycastWithRig(prone,
                 ProjectilePlayerHitQuery.SupportedPose.PRONE, 0, new Vec3(0.5, 100, 0.5),
-                new Vec3(-1.5, 100.2, 1.25), new Vec3(2.5, 100.2, 1.25), 0, false, false),
+                new Vec3(-1.5, 100.2, 1.20), new Vec3(2.5, 100.2, 1.20), 0, false, false),
                 "the real prone Root transform must cover the outstretched leg");
+    }
+
+    @Test
+    void innerSkinIsDefaultBoundaryAndOuterLayerIsOptIn() {
+        for (String model : new String[]{STEVE, "misc/1_alex"}) {
+            HitPoseSample base = sample(model, ProjectilePlayerHitQuery.SupportedPose.STANDING,
+                    null, 0, 0, 0, false);
+            HitRig inner = HitPoseFactory.build(base, false);
+            HitRig outer = HitPoseFactory.build(base, true);
+            assertNotNull(inner, model + " inner layer");
+            assertNotNull(outer, model + " outer layer");
+            assertTrue(outer.boxCount() > inner.boxCount(),
+                    model + " outer layer must add overlay boxes: " + inner.boxCount() + " -> " + outer.boxCount());
+
+            java.util.Set<String> innerNames = boxNames(inner);
+            java.util.Set<String> outerNames = boxNames(outer);
+            assertFalse(innerNames.contains("Hat"), model + " default inner must exclude Hat");
+            assertFalse(innerNames.contains("Jacket"), model + " default inner must exclude Jacket");
+            assertTrue(innerNames.contains("RightHand"), model + " base hands remain in inner layer");
+            assertTrue(outerNames.contains("Hat"), model + " outer must include Hat");
+            assertTrue(outerNames.contains("Jacket"), model + " outer must include Jacket");
+            assertTrue(outerNames.contains("RightSleeve"), model + " outer must include sleeves");
+
+            double innerTop = maxTop(inner, true);
+            double outerTop = maxTop(outer, true);
+            assertTrue(outerTop > innerTop + 0.02,
+                    model + " hat must raise the HEAD top: " + innerTop + " -> " + outerTop);
+            double[] centre = headCentre(inner);
+            double probeY = (innerTop + outerTop) * 0.5;
+            assertFalse(inner.raycastSegment(centre[0], probeY, centre[2] - 4.0,
+                    centre[0], probeY, centre[2], 0.0),
+                    model + " inner boundary must miss the hat-only band");
+            assertTrue(outer.raycastSegment(centre[0], probeY, centre[2] - 4.0,
+                    centre[0], probeY, centre[2], 0.0),
+                    model + " outer boundary must hit the hat-only band");
+        }
     }
 
     @Test
@@ -124,6 +160,25 @@ class HitPoseFactoryTest {
                                         boolean moving) {
         return new HitPoseSample(20, Vec3.ZERO, Vec3.ZERO, 0, headYaw, pitch, pose, model, gun,
                 phase, moving, moving, false);
+    }
+
+    private static java.util.Set<String> boxNames(HitRig rig) {
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (int i = 0; i < rig.boxCount(); i++) {
+            names.add(rig.boxBoneName(i));
+        }
+        return names;
+    }
+
+    private static double maxTop(HitRig rig, boolean headOnly) {
+        double top = -Double.MAX_VALUE;
+        for (int i = 0; i < rig.boxCount(); i++) {
+            if (headOnly && rig.boxPart(i) != HitPart.HEAD) {
+                continue;
+            }
+            top = Math.max(top, rig.boxCenterY(i) + rig.boxHalfY(i));
+        }
+        return top;
     }
 
     private static double[] firstHeadCentre(HitRig rig) {

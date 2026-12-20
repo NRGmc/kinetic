@@ -46,6 +46,7 @@
 
 - **仅服务端状态**：形状是服务端按内置资产和玩家状态求值的近似动画几何，不是客户端 GPU 骨骼回读；客户端上传的骨骼矩阵或 hitbox 从不作为权威输入。真实客户端中每个枪械数据包/动画的视觉对应关系尚未实机逐帧验收。
 - **支持范围**：玩家目标且模型为内置 `2_steve`/`1_alex`、姿态为站姿（含头部转动、行走、疾跑、持枪叠加）或卧姿（`Pose.SWIMMING`、非游泳且非鞘翅飞行）。潜行、骑乘、游泳、鞘翅、其他姿态、非内置玩家模型和未知枪械动画类型沿用 TaCZ 原 AABB；这些姿态没有 KINETIC 形状保证。
+- **皮肤层配置**：`serverconfig` 的 `PlayerHitboxOuterSkin`（默认 `false`）选择内层皮肤边界；设为 `true` 时包含 Hat、Jacket、袖子、裤腿和 `UpBody` 外套副本。两种层分别缓存并随配置切换重建，手部的 `inflate` 不视为外层叠加层。
 - **单目标非玩家后继**：若 TaCZ 单目标原命中是玩家、模型复核未命中且没有其他玩家模型命中，本层返回 `null`，不会继续扫描同一 tick 后方的非玩家 AABB 目标；多目标路径不受此限制。
 - **候选余量**：为补回延迟期间移出 TaCZ 原粗筛的玩家，候选盒比 TaCZ 的 `inflate(1.0)` 多一个有界历史余量；非玩家目标仍使用 TaCZ 原 AABB，不因该余量获得模型形状。候选超过 `96` 个或余量超上限时保持保守回退。
 - **过滤器差异**：`AmmoConfig` 的伤害忽略和友伤配置按 TaCZ `EntityUtil` 当前字节码镜像；`TaczHitResolver` 对所有候选统一使用同载具排除，未逐一复刻 TaCZ 单/多目标在载具分支上的细微差异。
@@ -55,19 +56,20 @@
 
 ## 自检与证据
 
-`KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1` 的 Forge 专用服务器自检（TaCZ `1.2.0-hotfix`）当前为 `TOTAL=109 FAIL=0`。其中 TaCZ 段包括：
+`KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1` 的 Forge 专用服务器自检（TaCZ `1.2.0-hotfix`）当前为 `TOTAL=116 FAIL=0`。其中 TaCZ 段包括：
 
 - 四个运行期反射断言：`TaczBulletSpawnMixin`、`TaczHitboxHistoryMixin`、`TaczEntityUtilMixin` 的 handler 已合并到目标类，且枪械动画提供者已注册。
 - 真实 TaCZ 子弹构造器：取已加载枪械索引（自检中为 `tacz:qr_24`），设置 `xOld=0.5`、当前位置 `x=1.0`，调用 `ModernKineticGunScriptAPI` 使用的公开 9 参构造器；断言实体位置与私有 `startPos` 都是当前眼位 `(1.0, 101.62, 0.5)`，而不是 TaCZ 原半 tick 位置 `0.75`。
 - 单目标/多目标静止缝隙否决、中心命中、候选补充、稳定排序、旁观者排除。
+- 服务端配置 `PlayerHitboxOuterSkin`：`false` 时 35 盒、`true` 时 46 盒（2_steve 站姿），外层帽子顶部从 2.0 抬到 2.03125；带内层落空/外层命中的动画射线，切回内层后缓存刷新。
 - 真实位置差构造的 ping=1 历史样本：三帧移动样本与 TaCZ `getVelocity`/`getBoundingBox` 一致，四个水平方向都能在历史样本位置补命中；不使用 `setDeltaMovement` 伪造速度。
 - 卧姿腿超出 AABB 的补命中、卧姿头端/脚端 `HEAD`/`BODY` 分区。
 
-单元测试覆盖 `HitPoseFactoryTest`（站姿/卧姿、头部转动、胸段侧弯、四向身体朝向、步态相位、旧顶/手臂/卧姿腿夹具、未知模型拒绝）和 `TaczBulletSpawnTest`（移动与左右平移起点）。无 TaCZ 的同一服务器自检为 `TOTAL=74 FAIL=0`，日志确认跳过 TaCZ 断言且无类加载错误，验证可选依赖隔离。这些是可重复的离线/专用服务器结果，不是真实客户端开枪、伤害结算或 GPU 视觉验收；没有启动 Minecraft 客户端。
+单元测试覆盖 `HitPoseFactoryTest`（站姿/卧姿、头部转动、胸段侧弯、四向身体朝向、步态相位、旧顶/手臂/卧姿腿夹具、未知模型拒绝）和 `TaczBulletSpawnTest`（移动与左右平移起点）。无 TaCZ 的同一服务器自检为 `TOTAL=81 FAIL=0`，日志确认跳过 TaCZ 断言且无类加载错误，验证可选依赖隔离。这些是可重复的离线/专用服务器结果，不是真实客户端开枪、伤害结算或 GPU 视觉验收；没有启动 Minecraft 客户端。
 
 ## 多帧动画受击箱审查图
 
-以下图由 `TaczHitPoseFigure` / `TaczHitPoseGifFrames` 直接调用生产 `HitPoseFactory.build` 离线渲染，不读取客户端骨骼；每帧取同一个服务端动画样本。图例：**灰色实体面=模型网格；橙色粗线=HEAD 受击盒；青色细线=BODY 受击盒；浅灰参考框=只用于锁定取景的固定边界，不是受击箱**。每帧底部印有相位、可见盒数量、盒总数和 HEAD/BODY 数量。
+以下图由 `TaczHitPoseFigure` / `TaczHitPoseGifFrames` 直接调用生产 `HitPoseFactory.build` 离线渲染，不读取客户端骨骼；每帧取同一个服务端动画样本，所有默认图都使用内层皮肤边界。图例：**灰色实体面=模型网格；橙色粗线=HEAD 受击盒；青色细线=BODY 受击盒；浅灰参考框=只用于锁定取景的固定边界，不是受击箱**。每帧底部印有相位、可见盒数量、盒总数和 HEAD/BODY 数量；`15/35` 是内层默认，`17/46` 是外层配置。
 
 完整循环 GIF：
 
@@ -80,6 +82,7 @@
 
 多帧静态对照：
 
+- [内层皮肤 / 外层皮肤并排对照](../../status/figures/tacz-hit-layers.png)：左列内层默认，右列 `PlayerHitboxOuterSkin=true` 外层叠加；同一姿态、同一相机。
 - [行走/疾跑持枪六帧](../../status/figures/tacz-hit-locomotion.png)
 - [四向行走持枪两相位](../../status/figures/tacz-hit-four-directions.png)
 - [站立持枪/瞄准转头三视角](../../status/figures/tacz-hit-standing.png)

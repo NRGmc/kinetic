@@ -61,6 +61,7 @@ public final class ServerSelfTest {
                             new net.minecraft.world.phys.Vec3(0.5, 100.5, 2)).isPresent());
                 }
                 failed += hitShapeChecks();
+                failed += hitboxLayerConfigChecks(server);
                 failed += arrowEndToEndChecks(server);
                 failed += nearestTargetChecks(server);
                 failed += crowdScenarioCheck(server);
@@ -338,8 +339,8 @@ public final class ServerSelfTest {
         failed += check("卧姿头端：玩家进入候选集但射线在物理 AABB 外",
                 headTargetCandidate && !headAabbClip);
 
-        var feetOnlyFrom = new net.minecraft.world.phys.Vec3(px - 2, 100.2, pz + 0.75);
-        var feetOnlyTo = new net.minecraft.world.phys.Vec3(px + 2, 100.2, pz + 0.75);
+        var feetOnlyFrom = new net.minecraft.world.phys.Vec3(px - 2, 100.2, pz + 0.70);
+        var feetOnlyTo = new net.minecraft.world.phys.Vec3(px + 2, 100.2, pz + 0.70);
         com.kinetic.hitbox.HitShapeProbe.lastPart = null;
         var feetBox = player.getBoundingBox().inflate(2.0);
         java.util.Arrays.fill(com.kinetic.hitbox.HitShapeProbe.lastLocal, Double.NaN);
@@ -1306,8 +1307,8 @@ public final class ServerSelfTest {
             target.setPose(net.minecraft.world.entity.Pose.SWIMMING);
             target.setSwimming(false);
             target.refreshDimensions();
-            var legFrom = new net.minecraft.world.phys.Vec3(-1.5, 100.2, 1.25);
-            var legTo = new net.minecraft.world.phys.Vec3(2.5, 100.2, 1.25);
+            var legFrom = new net.minecraft.world.phys.Vec3(-1.5, 100.2, 1.20);
+            var legTo = new net.minecraft.world.phys.Vec3(2.5, 100.2, 1.20);
             boolean legVanilla = target.getBoundingBox().clip(legFrom, legTo).isPresent();
             Object directLegHit = direct.invoke(null, shooter, target, legFrom, legTo);
             Object legHit = find.invoke(null, shooter, legFrom, legTo);
@@ -1315,7 +1316,7 @@ public final class ServerSelfTest {
                     + " 原版AABB(0)=" + legVanilla + " 未接管窄相=" + (directLegHit != null)
                     + " 接管后=" + (legHit != null) + " 命中实体=" + entityOf(legHit));
             failed += check("TaCZ 卧姿腿：原版 AABB 确实打不到（对照有效）", !legVanilla);
-            // 这条是 TaCZ 真正的漏判：z=1.25 离 AABB(0.8+0.3) 还有 0.15，任何合理膨胀都盖不到。
+            // 这条是 TaCZ 真正的漏判：z=1.20 离 AABB(0.8+0.3) 还有 0.10，任何合理膨胀都盖不到。
             failed += check("TaCZ 卧姿腿：未接管窄相确实打不到（对照有效）", directLegHit == null);
             failed += check("TaCZ 卧姿腿：形状必须命中（AABB 漏的要补回来）",
                     legHit != null && entityOf(legHit) == target);
@@ -1387,12 +1388,12 @@ public final class ServerSelfTest {
             failed += check("LR 投掷物：模型中心仍然命中", centreHit != null);
 
             // LR 的正向判据：它的窄相给 AABB 膨胀 0.3，所以头顶/手臂那种"贴边"缝都被盖住了，
-            // 唯一能区分的是**卧姿腿**——0.6 高深的 AABB 加 0.3 也够不到 z=1.25。
+            // 唯一能区分的是**卧姿腿**——0.6 高深的 AABB 加 0.3 也够不到 z=1.20。
             target.setPose(net.minecraft.world.entity.Pose.SWIMMING);
             target.setSwimming(false);
             target.refreshDimensions();
-            var legFrom = new net.minecraft.world.phys.Vec3(-1.5, 100.2, 1.25);
-            var legTo = new net.minecraft.world.phys.Vec3(2.5, 100.2, 1.25);
+            var legFrom = new net.minecraft.world.phys.Vec3(-1.5, 100.2, 1.20);
+            var legTo = new net.minecraft.world.phys.Vec3(2.5, 100.2, 1.20);
             boolean legAabb = target.getBoundingBox().inflate(0.3)
                     .clip(legFrom, legTo).isPresent();
             Object legHit = find.invoke(null, level, shooter, legFrom, legTo,
@@ -1705,6 +1706,64 @@ public final class ServerSelfTest {
 
         boolean miss = rig.raycast(0.6, 1.0, -3, 0, 0, 1, 8);
         failed += check("打偏 0.6 格落空", !miss);
+        return failed;
+    }
+
+    /** 服务端配置 PlayerHitboxOuterSkin：默认内层，开启外层叠加层，并且切换时刷新缓存。 */
+    private static int hitboxLayerConfigChecks(MinecraftServer server) {
+        int failed = 0;
+        boolean before = com.kinetic.config.ServerConfig.PLAYER_HITBOX_OUTER_SKIN.get();
+        try {
+            com.kinetic.config.ServerConfig.PLAYER_HITBOX_OUTER_SKIN.set(false);
+            HitRig inner = com.kinetic.hitbox.ProjectilePlayerHitQuery.cachedRig();
+            boolean innerOk = inner != null && inner.isBuilt();
+            com.kinetic.config.ServerConfig.PLAYER_HITBOX_OUTER_SKIN.set(true);
+            HitRig outer = com.kinetic.hitbox.ProjectilePlayerHitQuery.cachedRig();
+            boolean outerOk = outer != null && outer.isBuilt();
+            failed += check("受击箱配置：内层形状可用", innerOk);
+            failed += check("受击箱配置：外层形状可用", outerOk);
+            if (innerOk && outerOk) {
+                failed += check("受击箱配置：外层包含更多叠加盒 (" + inner.boxCount()
+                        + " -> " + outer.boxCount() + ")", outer.boxCount() > inner.boxCount());
+                failed += check("受击箱配置：外层帽子抬高顶部 (" + inner.maxY()
+                        + " -> " + outer.maxY() + ")", outer.maxY() > inner.maxY() + 0.01);
+            }
+            // 生产动画路径也读同一配置：在帽子-only 高度带上，内层必须落空、外层必须命中。
+            ServerLevel level = server.getLevel(Level.OVERWORLD);
+            net.minecraft.world.entity.player.Player probe =
+                    net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                            new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "LayerProbe"));
+            probe.moveTo(0.5, 100.0, 0.5);
+            probe.setPose(net.minecraft.world.entity.Pose.STANDING);
+            probe.refreshDimensions();
+            probe.setYBodyRot(0.0f);
+            probe.setYRot(0.0f);
+            probe.setYHeadRot(0.0f);
+            var from = new net.minecraft.world.phys.Vec3(0.5, 0, 0.5 - 4.0);
+            var to = new net.minecraft.world.phys.Vec3(0.5, 0, 0.5 + 4.0);
+            if (innerOk && outerOk) {
+                double bandY = 100.0 + (inner.maxY() + outer.maxY()) * 0.5;
+                var bandFrom = new net.minecraft.world.phys.Vec3(from.x, bandY, from.z);
+                var bandTo = new net.minecraft.world.phys.Vec3(to.x, bandY, to.z);
+                com.kinetic.config.ServerConfig.PLAYER_HITBOX_OUTER_SKIN.set(false);
+                HitRig innerRay = com.kinetic.hitbox.ProjectilePlayerHitQuery.raycastPlayer(probe,
+                        com.kinetic.hitbox.ProjectilePlayerHitQuery.SupportedPose.STANDING,
+                        bandFrom, bandTo, 0.0, false);
+                com.kinetic.config.ServerConfig.PLAYER_HITBOX_OUTER_SKIN.set(true);
+                HitRig outerRay = com.kinetic.hitbox.ProjectilePlayerHitQuery.raycastPlayer(probe,
+                        com.kinetic.hitbox.ProjectilePlayerHitQuery.SupportedPose.STANDING,
+                        bandFrom, bandTo, 0.0, false);
+                failed += check("受击箱配置：动画路径内层在帽子带落空", innerRay == null);
+                failed += check("受击箱配置：动画路径外层在帽子带命中", outerRay != null);
+            }
+            com.kinetic.config.ServerConfig.PLAYER_HITBOX_OUTER_SKIN.set(false);
+            HitRig back = com.kinetic.hitbox.ProjectilePlayerHitQuery.cachedRig();
+            failed += check("受击箱配置：切回内层后缓存刷新",
+                    back != null && inner != null && back.boxCount() == inner.boxCount());
+        } finally {
+            com.kinetic.config.ServerConfig.PLAYER_HITBOX_OUTER_SKIN.set(before);
+            com.kinetic.hitbox.ProjectilePlayerHitQuery.cachedRig();
+        }
         return failed;
     }
 

@@ -20,8 +20,13 @@ public final class BuiltinRig {
 
     /** 烘焙内置 `2_steve` 的逐立方体形状；资源缺失返回 null。 */
     public static RigTemplate baked() {
+        return baked(true);
+    }
+
+    public static RigTemplate baked(boolean includeOuterLayer) {
         List<Bone> bones = bones("/assets/kinetic/builtin/misc/2_steve/models/main.json");
-        return bones == null ? null : PerBoneBoxes.bakePerCube("2_steve", bones);
+        return bones == null ? null : PerBoneBoxes.bakePerCube("2_steve", bones, 1.0, 1.0,
+                includeOuterLayer);
     }
 
     /** 读一份骨骼表。 */

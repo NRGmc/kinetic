@@ -18,6 +18,7 @@ public final class RigTemplate {
     private final String modelKey;
     private final RigBone[] bones;
     private final RigBox[] primitives;
+    private final boolean[] drivesGeometry;
     private final double scaleX;
     private final double scaleY;
     private final double scaleZ;
@@ -50,9 +51,13 @@ public final class RigTemplate {
                 throw new IllegalArgumentException("parent must precede child: " + this.bones[i].name());
             }
         }
+        this.drivesGeometry = new boolean[this.bones.length];
         for (RigBox box : this.primitives) {
             if (box.bone() >= this.bones.length) {
                 throw new IllegalArgumentException("box bone out of range: " + box);
+            }
+            for (int i = box.bone(); i >= 0; i = this.bones[i].parent()) {
+                this.drivesGeometry[i] = true;
             }
         }
     }
@@ -111,6 +116,12 @@ public final class RigTemplate {
             }
         }
         return -1;
+    }
+
+    /** 该骨骼或其后代是否驱动任何受击盒；无几何控制骨骼的动画通道不应影响形状。 */
+    public boolean drivesGeometry(String name) {
+        int index = indexOf(name);
+        return index >= 0 && drivesGeometry[index];
     }
 
     /** 是否有某个分区的原语（校验用）。 */

@@ -38,6 +38,7 @@ public final class TaczHitPoseFigure {
         fourDirections();
         standing();
         prone();
+        layers();
     }
 
     /** 写出 GIF 的逐帧 PNG；完整循环，循环相位首尾相接。 */
@@ -48,7 +49,7 @@ public final class TaczHitPoseFigure {
             HitPoseSample sample = sample(ProjectilePlayerHitQuery.SupportedPose.STANDING,
                     "tac:hold:rifle", phase, 0, 0, true, false);
             gifFrame("walk", i, "行走持枪 · phase " + fmt(phase) + "s", LOCO_VIEW,
-                    HitPoseFactory.build(sample), 0, phase, "walk");
+                    HitPoseFactory.build(sample, false), 0, phase, "walk");
         }
         // 疾跑：0.6667s 周期，16 帧（25 fps 帧间隔 40ms）。
         for (int i = 0; i < 16; i++) {
@@ -56,7 +57,7 @@ public final class TaczHitPoseFigure {
             HitPoseSample sample = sample(ProjectilePlayerHitQuery.SupportedPose.STANDING,
                     "tac:run:rifle", phase, 0, 0, true, true);
             gifFrame("run", i, "疾跑持枪 · phase " + fmt(phase) + "s", LOCO_VIEW,
-                    HitPoseFactory.build(sample), 0, phase, "run");
+                    HitPoseFactory.build(sample, false), 0, phase, "run");
         }
         // 站立转头：2s 一个完整来回。
         for (int i = 0; i < 40; i++) {
@@ -68,7 +69,7 @@ public final class TaczHitPoseFigure {
                     STEVE, "tac:hold:rifle", 0.0, false, false, false);
             gifFrame("stand-turn", i, "站立持枪转头 · yaw " + Math.round(yaw) + "° / pitch "
                             + Math.round(pitch) + "°", STAND_VIEW,
-                    HitPoseFactory.build(sample), 0, 0, "stand");
+                    HitPoseFactory.build(sample, false), 0, 0, "stand");
         }
         // 卧姿胸段侧弯：2s 一个完整来回。
         for (int i = 0; i < 40; i++) {
@@ -77,7 +78,7 @@ public final class TaczHitPoseFigure {
                     yaw, 0, ProjectilePlayerHitQuery.SupportedPose.PRONE,
                     STEVE, "tac:climbing:rifle", 0.0, false, false, false);
             gifFrame("prone-bend", i, "卧姿胸段侧弯 · yaw " + Math.round(yaw) + "°",
-                    PRONE_BEND_VIEW, HitPoseFactory.build(sample), 0, 0, "prone-bend");
+                    PRONE_BEND_VIEW, HitPoseFactory.build(sample, false), 0, 0, "prone-bend");
         }
         // 卧姿爬行：1.0s 周期，20 帧。
         for (int i = 0; i < 20; i++) {
@@ -86,7 +87,7 @@ public final class TaczHitPoseFigure {
                     0, 0, ProjectilePlayerHitQuery.SupportedPose.PRONE,
                     STEVE, "tac:climb:rifle", phase, true, true, false);
             gifFrame("prone-crawl", i, "卧姿爬行持枪 · phase " + fmt(phase) + "s",
-                    PRONE_CRAWL_VIEW, HitPoseFactory.build(sample), 0, phase, "prone-crawl");
+                    PRONE_CRAWL_VIEW, HitPoseFactory.build(sample, false), 0, phase, "prone-crawl");
         }
         // 四向行走：每 0.5s 换一个朝向，共 2s；步态相位连续。
         for (int i = 0; i < 40; i++) {
@@ -97,7 +98,7 @@ public final class TaczHitPoseFigure {
                     "tac:hold:rifle", phase, 0, 0, true, false);
             gifFrame("four-directions", i, "四向行走持枪 · yaw " + (int) yaw + "° · phase "
                             + fmt(phase) + "s", FOUR_VIEW,
-                    HitPoseFactory.build(sample), yaw, phase, "walk");
+                    HitPoseFactory.build(sample, false), yaw, phase, "walk");
         }
     }
 
@@ -127,14 +128,14 @@ public final class TaczHitPoseFigure {
             HitPoseSample sample = sample(ProjectilePlayerHitQuery.SupportedPose.STANDING,
                     "tac:hold:rifle", walkPhases[c], 0, 0, true, false);
             draw(canvas.cell(c, 0, "行走持枪 · phase " + fmt(walkPhases[c]) + "s")
-                            .view(LOCO_VIEW), LOCO_VIEW, HitPoseFactory.build(sample),
+                            .view(LOCO_VIEW), LOCO_VIEW, HitPoseFactory.build(sample, false),
                     0, walkPhases[c], "walk");
         }
         for (int c = 0; c < runPhases.length; c++) {
             HitPoseSample sample = sample(ProjectilePlayerHitQuery.SupportedPose.STANDING,
                     "tac:run:rifle", runPhases[c], 0, 0, true, true);
             draw(canvas.cell(c, 1, "疾跑持枪 · phase " + fmt(runPhases[c]) + "s")
-                            .view(LOCO_VIEW), LOCO_VIEW, HitPoseFactory.build(sample),
+                            .view(LOCO_VIEW), LOCO_VIEW, HitPoseFactory.build(sample, false),
                     0, runPhases[c], "run");
         }
         canvas.write("build/figures/tacz-hit-locomotion.png");
@@ -151,7 +152,7 @@ public final class TaczHitPoseFigure {
             for (int c = 0; c < yaws.length; c++) {
                 HitPoseSample sample = sample(ProjectilePlayerHitQuery.SupportedPose.STANDING,
                         "tac:hold:rifle", phases[r], 0, 0, true, false);
-                HitRig rig = HitPoseFactory.build(sample);
+                HitRig rig = HitPoseFactory.build(sample, false);
                 draw(canvas.cell(c, r, "行走持枪 yaw=" + yaws[c] + "° · phase " + fmt(phases[r]) + "s")
                                 .view(FOUR_VIEW), FOUR_VIEW, rig, yaws[c], phases[r], "walk");
             }
@@ -172,14 +173,14 @@ public final class TaczHitPoseFigure {
                     headYaws[c], pitches[c], ProjectilePlayerHitQuery.SupportedPose.STANDING,
                     STEVE, "tac:hold:rifle", 0.0, false, false, false);
             draw(canvas.cell(c, 0, "持枪 " + labels[c]).view(STAND_VIEW), STAND_VIEW,
-                    HitPoseFactory.build(hold), 0, 0, "stand");
+                    HitPoseFactory.build(hold, false), 0, 0, "stand");
             draw(canvas.cell(c, 1, "持枪俯视 " + labels[c]).view(TOP_VIEW), TOP_VIEW,
-                    HitPoseFactory.build(hold), 0, 0, "top");
+                    HitPoseFactory.build(hold, false), 0, 0, "top");
             HitPoseSample aim = new HitPoseSample(20, Vec3.ZERO, Vec3.ZERO, 0,
                     headYaws[c], pitches[c], ProjectilePlayerHitQuery.SupportedPose.STANDING,
                     STEVE, "tac:aim:rifle", 0.0, false, false, false);
             draw(canvas.cell(c, 2, "瞄准 " + labels[c]).view(STAND_VIEW), STAND_VIEW,
-                    HitPoseFactory.build(aim), 0, 0, "aim");
+                    HitPoseFactory.build(aim, false), 0, 0, "aim");
         }
         canvas.write("build/figures/tacz-hit-standing.png");
     }
@@ -196,7 +197,7 @@ public final class TaczHitPoseFigure {
                     bends[c], 0, ProjectilePlayerHitQuery.SupportedPose.PRONE,
                     STEVE, "tac:climbing:rifle", 0.0, false, false, false);
             draw(canvas.cell(c, 0, "卧姿持枪 + 胸段弯曲 yaw " + (int) bends[c] + "°")
-                            .view(PRONE_BEND_VIEW), PRONE_BEND_VIEW, HitPoseFactory.build(sample),
+                            .view(PRONE_BEND_VIEW), PRONE_BEND_VIEW, HitPoseFactory.build(sample, false),
                     0, 0, "prone-bend");
         }
         for (int c = 0; c < phases.length; c++) {
@@ -204,10 +205,38 @@ public final class TaczHitPoseFigure {
                     0, 0, ProjectilePlayerHitQuery.SupportedPose.PRONE,
                     STEVE, "tac:climb:rifle", phases[c], true, true, false);
             draw(canvas.cell(c, 1, "卧姿爬行持枪 · phase " + fmt(phases[c]) + "s")
-                            .view(PRONE_CRAWL_VIEW), PRONE_CRAWL_VIEW, HitPoseFactory.build(sample),
+                            .view(PRONE_CRAWL_VIEW), PRONE_CRAWL_VIEW, HitPoseFactory.build(sample, false),
                     0, phases[c], "prone-crawl");
         }
         canvas.write("build/figures/tacz-hit-prone.png");
+    }
+
+    /** 内层皮肤（默认）与外层皮肤（服务端配置开启）的并排几何对照。 */
+    private static void layers() {
+        DiagCanvas canvas = new DiagCanvas(2, 3, 360, 404,
+                "受击箱皮肤边界对照 · 左=内层皮肤(默认) · 右=外层皮肤(配置开启) · 橙=HEAD · 青=BODY · 灰框=固定参考");
+        canvas.legend("HEAD").legend("BODY");
+        HitPoseSample stand = new HitPoseSample(20, Vec3.ZERO, Vec3.ZERO, 0,
+                45, 0, ProjectilePlayerHitQuery.SupportedPose.STANDING,
+                STEVE, "tac:hold:rifle", 0.0, false, false, false);
+        HitPoseSample walk = sample(ProjectilePlayerHitQuery.SupportedPose.STANDING,
+                "tac:hold:rifle", 0.25, 0, 0, true, false);
+        HitPoseSample prone = new HitPoseSample(20, Vec3.ZERO, Vec3.ZERO, 0,
+                60, 0, ProjectilePlayerHitQuery.SupportedPose.PRONE,
+                STEVE, "tac:climbing:rifle", 0.0, false, false, false);
+        HitPoseSample[] samples = {stand, walk, prone};
+        String[] names = {"站立转头", "行走持枪", "卧姿胸段侧弯"};
+        String[] kinds = {"stand", "walk", "prone-bend"};
+        OrthoView[] views = {STAND_VIEW, LOCO_VIEW, PRONE_BEND_VIEW};
+        for (int row = 0; row < samples.length; row++) {
+            for (int c = 0; c < 2; c++) {
+                boolean outer = c == 1;
+                HitRig rig = HitPoseFactory.build(samples[row], outer);
+                draw(canvas.cell(c, row, names[row] + (outer ? " · 外层叠加" : " · 内层默认"))
+                                .view(views[row]), views[row], rig, 0, 0, kinds[row]);
+            }
+        }
+        canvas.write("build/figures/tacz-hit-layers.png");
     }
 
     private static DiagCanvas canvas(int cols, int rows, String caption) {

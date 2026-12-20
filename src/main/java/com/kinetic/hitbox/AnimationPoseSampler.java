@@ -79,6 +79,10 @@ final class AnimationPoseSampler {
             return;
         }
         for (String bone : bones.keySet()) {
+            // 无盒骨骼（定位器、molang 变量载体）的通道不影响受击形状，不能因其表达式失败拖垮整副 rig。
+            if (!builder.template().drivesGeometry(bone)) {
+                continue;
+            }
             JsonObject channels = bones.getAsJsonObject(bone);
             double[] rot = channel(channels, "rotation", time, upstream);
             double[] pos = channel(channels, "position", time, upstream);

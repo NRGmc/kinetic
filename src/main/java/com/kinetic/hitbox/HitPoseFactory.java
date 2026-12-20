@@ -30,6 +30,7 @@ final class HitPoseFactory {
         private long tick;
         private long signature;
         private String modelId;
+        private boolean outerLayer;
         private HitRigBuilder builder;
         private HitRig rig;
     }
@@ -105,21 +106,25 @@ final class HitPoseFactory {
 
     @Nullable
     static HitRig rigFor(Player player, HitPoseSample sample) {
+        boolean outerLayer = PlayerHitboxLayer.outerSkin();
         long signature = signature(sample);
         CacheEntry entry = RIG_CACHE.get(player);
-        if (entry != null && entry.tick == sample.tick() && entry.signature == signature) {
+        if (entry != null && entry.tick == sample.tick() && entry.signature == signature
+                && entry.outerLayer == outerLayer) {
             return entry.rig;
         }
         if (entry == null) {
             entry = new CacheEntry();
             RIG_CACHE.put(player, entry);
         }
-        if (entry.builder == null || !sample.modelId().equals(entry.modelId)) {
-            PoseAssets assets = assets(sample.modelId());
+        PoseAssets assets = assets(sample.modelId(), outerLayer);
+        if (entry.builder == null || !sample.modelId().equals(entry.modelId)
+                || entry.outerLayer != outerLayer) {
             entry.builder = assets == null ? null : new HitRigBuilder(assets.template());
             entry.modelId = sample.modelId();
+            entry.outerLayer = outerLayer;
         }
-        entry.rig = entry.builder == null ? null : build(sample, entry.builder);
+        entry.rig = entry.builder == null ? null : build(sample, entry.builder, assets);
         entry.tick = sample.tick();
         entry.signature = signature;
         return entry.rig;
@@ -128,13 +133,17 @@ final class HitPoseFactory {
     /** 无缓存构建入口：动画几何回归测试直接用它，避免 Player/Forge 服务端。 */
     @Nullable
     static HitRig build(HitPoseSample sample) {
-        PoseAssets assets = assets(sample.modelId());
-        return assets == null ? null : build(sample, new HitRigBuilder(assets.template()));
+        return build(sample, PlayerHitboxLayer.outerSkin());
     }
 
     @Nullable
-    private static HitRig build(HitPoseSample sample, HitRigBuilder builder) {
-        PoseAssets assets = assets(sample.modelId());
+    static HitRig build(HitPoseSample sample, boolean outerLayer) {
+        PoseAssets assets = assets(sample.modelId(), outerLayer);
+        return assets == null ? null : build(sample, new HitRigBuilder(assets.template()), assets);
+    }
+
+    @Nullable
+    private static HitRig build(HitPoseSample sample, HitRigBuilder builder, PoseAssets assets) {
         if (assets == null) {
             return null;
         }
@@ -199,11 +208,12 @@ final class HitPoseFactory {
     }
 
     @Nullable
-    private static PoseAssets assets(String modelId) {
+    private static PoseAssets assets(String modelId, boolean outerLayer) {
         if (!BuiltinModelIndex.isBuiltinPlayerModel(modelId)) {
             return null;
         }
-        PoseAssets cached = ASSETS.get(modelId);
+        String key = modelId + (outerLayer ? "|outer" : "|inner");
+        PoseAssets cached = ASSETS.get(key);
         if (cached != null) {
             return cached;
         }
@@ -212,11 +222,11 @@ final class HitPoseFactory {
         if (bones == null) {
             return null;
         }
-        RigTemplate template = PerBoneBoxes.bakePerCube(modelId, bones);
+        RigTemplate template = PerBoneBoxes.bakePerCube(modelId, bones, 1.0, 1.0, outerLayer);
         JsonObject main = BaseShapes.readAnimationsFromClasspath(root + "animations/main.animation.json");
         JsonObject tac = BaseShapes.readAnimationsFromClasspath(root + "animations/tac.animation.json");
         PoseAssets created = new PoseAssets(template, main, tac);
-        ASSETS.put(modelId, created);
+        ASSETS.put(key, created);
         return created;
     }
 }

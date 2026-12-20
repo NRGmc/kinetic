@@ -22,8 +22,9 @@ public final class ProjectilePlayerHitQuery {
     }
 
     private static RigTemplate template;
-    private static boolean templateFailed;
     private static HitRig rig;
+    private static boolean rigLayerKnown;
+    private static boolean rigOuterLayer;
     private static double[] localStart;
     private static double[] localEnd;
 
@@ -241,24 +242,22 @@ public final class ProjectilePlayerHitQuery {
 
     /** Cached immutable-pose shape shared by the supported projectile adapters. */
     public static HitRig cachedRig() {
-        if (templateFailed) {
+        boolean outerLayer = PlayerHitboxLayer.outerSkin();
+        if (rigLayerKnown && rigOuterLayer == outerLayer) {
+            return rig;
+        }
+        rigLayerKnown = true;
+        rigOuterLayer = outerLayer;
+        template = BuiltinRig.baked(outerLayer);
+        if (template == null) {
+            rig = null;
             return null;
         }
-        if (rig == null) {
-            if (template == null) {
-                template = BuiltinRig.baked();
-                if (template == null) {
-                    templateFailed = true;
-                    return null;
-                }
-            }
-            HitRigBuilder builder = new HitRigBuilder(template);
-            builder.reset();
-            rig = builder.rebuild();
-            if (!rig.isBuilt()) {
-                rig = null;
-                templateFailed = true;
-            }
+        HitRigBuilder builder = new HitRigBuilder(template);
+        builder.reset();
+        rig = builder.rebuild();
+        if (!rig.isBuilt()) {
+            rig = null;
         }
         return rig;
     }
