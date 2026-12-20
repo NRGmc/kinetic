@@ -54,6 +54,9 @@ public class ProjectileUtilMixin {
     private static List<Entity> kinetic$peekCandidateSearch(
             Level level, Entity shooter, AABB searchBox, Predicate<Entity> filter,
             Operation<List<Entity>> original) {
+        if (HitShapeToggle.disabled) {
+            return original.call(level, shooter, searchBox, filter);
+        }
         AABB expanded = Gd656PeekCompat.expandSearch(searchBox);
         if (expanded == searchBox) {
             return original.call(level, shooter, searchBox, filter);

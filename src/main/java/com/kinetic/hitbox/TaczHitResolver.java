@@ -120,22 +120,20 @@ public final class TaczHitResolver {
             Projectile projectile, Vec3 start, Vec3 end,
             List<EntityKineticBullet.EntityResult> original) {
         Entity owner = projectile.getOwner();
+        // 先清掉 GD656Peek 在 TaCZ 过滤前塞入的非法玩家结果；无论候选预算是否超限，
+        // 都不能让这些结果在“整发回退原结果”时重新漏回调用方。
+        List<EntityKineticBullet.EntityResult> allowed = dropDisallowedPlayers(owner, original);
         List<Player> candidates = candidates(projectile, owner);
         if (candidates == null) {
-            return original;
+            return allowed;
         }
         Map<Player, Evaluation> evaluations = new HashMap<>();
         Set<Entity> present = new HashSet<>();
-        List<EntityKineticBullet.EntityResult> work = new ArrayList<>(original.size() + 4);
-        boolean changed = false;
+        List<EntityKineticBullet.EntityResult> work = new ArrayList<>(allowed.size() + 4);
+        boolean changed = allowed != original;
 
-        for (var result : original) {
+        for (var result : allowed) {
             Entity entity = result.getEntity();
-            if (entity instanceof Player player && !canHit(owner, player)) {
-                // 同单目标：GD656Peek 的 getHitResult 覆盖会绕过 TaCZ 的过滤，这里补偿。
-                changed = true;
-                continue;
-            }
             present.add(entity);
             if (!(entity instanceof Player player)) {
                 work.add(result);
@@ -178,6 +176,36 @@ public final class TaczHitResolver {
             work.sort((a, b) -> Double.compare(distances.get(a), distances.get(b)));
         }
         return work;
+    }
+
+    /**
+     * 移除 GD656Peek 提前返回、绕过 TaCZ 过滤的玩家结果。没有这类结果时直接返回原表，
+     * 保持正常 TaCZ 路径的零分配与原有列表身份。
+     */
+    private static List<EntityKineticBullet.EntityResult> dropDisallowedPlayers(
+            Entity owner, List<EntityKineticBullet.EntityResult> original) {
+        int first = -1;
+        for (int i = 0; i < original.size(); i++) {
+            Entity entity = original.get(i).getEntity();
+            if (entity instanceof Player player && !canHit(owner, player)) {
+                first = i;
+                break;
+            }
+        }
+        if (first < 0) {
+            return original;
+        }
+        List<EntityKineticBullet.EntityResult> kept = new ArrayList<>(original.size());
+        kept.addAll(original.subList(0, first));
+        for (int i = first; i < original.size(); i++) {
+            EntityKineticBullet.EntityResult result = original.get(i);
+            Entity entity = result.getEntity();
+            if (entity instanceof Player player && !canHit(owner, player)) {
+                continue;
+            }
+            kept.add(result);
+        }
+        return kept;
     }
 
     private static Evaluation evaluate(Player player, Entity owner, Vec3 start, Vec3 end,

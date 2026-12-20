@@ -67,7 +67,7 @@ public final class ServerSelfTest {
                 failed += crowdScenarioCheck(server);
                 failed += rideChecks(level);
                 failed += syncChecks(server);
-                failed += gd656PeekChecks();
+                failed += gd656PeekChecks(server);
                 failed += taczChecks(server);
                 failed += meleeChecks(level);
                 failed += lrThrowableChecks(server);
@@ -723,17 +723,50 @@ public final class ServerSelfTest {
     }
 
     /**
-     * GD656Peek 路径：只有装了该模组才跑。这里只验证服务端运行态类与 getter 能被兼容层解析；
-     * 具体角度/侧倾几何由 {@code Gd656PeekCompatTest} 用同一仿射公式离线覆盖。
+     * GD656Peek 路径：只有装了该模组才跑。临时写入该版本服务端的探头状态并验证
+     * {@code Gd656PeekCompat.activeLean} 实际读回角度；具体侧倾几何由
+     * {@code Gd656PeekCompatTest} 用同一仿射公式离线覆盖。
      */
-    private static int gd656PeekChecks() {
+    private static int gd656PeekChecks(MinecraftServer server) {
         if (!com.kinetic.hitbox.Gd656PeekCompat.isPresent()) {
             log("GD656Peek 未安装，跳过 GD656Peek 断言");
             return 0;
         }
-        boolean resolved = com.kinetic.hitbox.Gd656PeekCompat.isPresent();
-        log("GD656Peek 兼容：serverRuntimeResolved=" + resolved);
-        return check("GD656Peek 兼容：服务端探头运行态 getter 已解析", resolved);
+        boolean active = false;
+        net.minecraft.server.level.ServerPlayer fake = null;
+        java.util.Map<?, ?> states = null;
+        try {
+            ServerLevel level = server.getLevel(Level.OVERWORLD);
+            fake = net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                    new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "Gd656PeekTarget"));
+            Class<?> runtime = Class.forName("org.mods.gd656peek.server.PeekServerRuntime");
+            java.lang.reflect.Field statesField = runtime.getDeclaredField("STATES");
+            statesField.setAccessible(true);
+            states = (java.util.Map<?, ?>) statesField.get(null);
+            Class<?> stateClass = Class.forName(
+                    "org.mods.gd656peek.server.PeekServerRuntime$ServerPeekState");
+            java.lang.reflect.Constructor<?> stateConstructor = stateClass.getDeclaredConstructor();
+            stateConstructor.setAccessible(true);
+            Object state = stateConstructor.newInstance();
+            java.lang.reflect.Field angleField = stateClass.getDeclaredField("currentAngleDeg");
+            angleField.setAccessible(true);
+            angleField.setFloat(state, -15.0F);
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            java.util.Map mutable = states;
+            mutable.put(fake.getUUID(), state);
+            com.kinetic.hitbox.Gd656PeekCompat.Lean lean =
+                    com.kinetic.hitbox.Gd656PeekCompat.activeLean(fake);
+            active = lean != null && Math.abs(lean.angleDegrees() + 15.0F) < 0.01F;
+            log("GD656Peek 兼容：serverRuntimeResolved=true angle="
+                    + (lean == null ? "null" : lean.angleDegrees()));
+        } catch (Throwable failure) {
+            log("GD656Peek 兼容自检失败：" + failure);
+        } finally {
+            if (states != null && fake != null) {
+                states.remove(fake.getUUID());
+            }
+        }
+        return check("GD656Peek 兼容：服务端角度读取驱动探头命中姿态", active);
     }
 
     /**

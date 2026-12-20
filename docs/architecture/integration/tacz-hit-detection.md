@@ -44,7 +44,7 @@
 
 ### GD656Peek 探头
 
-GD656Peek `0.1.1` 自己也有 TaCZ 兼容 Mixin：在 `EntityUtil.getHitResult` 的 `HEAD` 返回 `PeekHitboxGeometry` 的下半身 AABB + 上半身 OBB。它在 KINETIC 的 `findEntityOnPath` / `findEntitiesOnPath` `TAIL` 复核之前运行，因此必须单独处理，否则 KINETIC 会把该结果当作普通 TaCZ 命中再用直立形状否决。当前接入见 [GD656Peek 探头姿态](gd656peek.md)：KINETIC 读取 `PeekServerRuntime.getCurrentAngle`，用与服务端客户端 legacy 渲染相同的整体侧倾仿射求交；GD656Peek 绕开 TaCZ 过滤得到的玩家原结果会在复核前按 `canHit` 丢弃。保留 KINETIC 的逐骨骼形状，不采用 GD656Peek 的粗上下半身盒作为最终形状。
+GD656Peek `0.1.1` 自己也有 TaCZ 兼容 Mixin：在 `EntityUtil.getHitResult` 的 `HEAD` 返回 `PeekHitboxGeometry` 的下半身 AABB + 上半身 OBB。它在 KINETIC 的 `findEntityOnPath` / `findEntitiesOnPath` `TAIL` 复核之前运行，因此必须单独处理，否则 KINETIC 会把该结果当作普通 TaCZ 命中再用直立形状否决。当前接入见 [GD656Peek 探头姿态](gd656peek.md)：KINETIC 读取 `PeekServerRuntime.getCurrentAngle`，用与服务端客户端 legacy 渲染相同的整体侧倾仿射求交；GD656Peek 绕开 TaCZ 过滤得到的玩家原结果会在复核前按 `canHit` 丢弃，多目标候选数超过 `96` 的整发回退路径也同样先剔除。保留 KINETIC 的逐骨骼形状，不采用 GD656Peek 的粗上下半身盒作为最终形状。
 
 ## 回退与限制
 
