@@ -42,6 +42,10 @@
 - 头部：服务端 `yBodyRot` 作为身体朝向，`yHeadRot − yBodyRot` 夹到 ±85° 后作为 `kinetic.head_yaw`，`-xRot` 作为 `kinetic.head_pitch`；主模型和枪械叠加都使用同一头部输入。姿态表达式支持比较、条件、`!`、`math.*` 与头部/潜行查询，未知表达式使 rig 不可用而不是猜值。
 - 缓存：`HitPoseFactory.rigFor` 按玩家、样本 tick 和包含姿态/模型/枪动画/步态相位/头部输入的签名缓存几何；`PlayerPoseHistory` 每玩家最多保留与 TaCZ 相同数量的样本。每 tick 的样本采集中在 TaCZ 延迟修正开启且 TaCZ 自己的 `HitboxHelper` 更新时才发生，没有新增网络包。
 
+### GD656Peek 探头
+
+GD656Peek `0.1.1` 自己也有 TaCZ 兼容 Mixin：在 `EntityUtil.getHitResult` 的 `HEAD` 返回 `PeekHitboxGeometry` 的下半身 AABB + 上半身 OBB。它在 KINETIC 的 `findEntityOnPath` / `findEntitiesOnPath` `TAIL` 复核之前运行，因此必须单独处理，否则 KINETIC 会把该结果当作普通 TaCZ 命中再用直立形状否决。当前接入见 [GD656Peek 探头姿态](gd656peek.md)：KINETIC 读取 `PeekServerRuntime.getCurrentAngle`，用与服务端客户端 legacy 渲染相同的整体侧倾仿射求交；GD656Peek 绕开 TaCZ 过滤得到的玩家原结果会在复核前按 `canHit` 丢弃。保留 KINETIC 的逐骨骼形状，不采用 GD656Peek 的粗上下半身盒作为最终形状。
+
 ## 回退与限制
 
 - **仅服务端状态**：形状是服务端按内置资产和玩家状态求值的近似动画几何，不是客户端 GPU 骨骼回读；客户端上传的骨骼矩阵或 hitbox 从不作为权威输入。真实客户端中每个枪械数据包/动画的视觉对应关系尚未实机逐帧验收。

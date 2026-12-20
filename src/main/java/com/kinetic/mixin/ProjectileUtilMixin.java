@@ -1,5 +1,6 @@
 package com.kinetic.mixin;
 
+import com.kinetic.hitbox.Gd656PeekCompat;
 import com.kinetic.hitbox.HitRig;
 import com.kinetic.hitbox.HitShapeProbe;
 import com.kinetic.hitbox.HitShapeToggle;
@@ -19,6 +20,8 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Optional;
 import java.util.function.Predicate;
 
@@ -38,6 +41,44 @@ public class ProjectileUtilMixin {
                     + "Lnet/minecraft/world/phys/Vec3;Lnet/minecraft/world/phys/Vec3;"
                     + "Lnet/minecraft/world/phys/AABB;Ljava/util/function/Predicate;F)"
                     + "Lnet/minecraft/world/phys/EntityHitResult;";
+
+    /**
+     * GD656Peek 侧倾后上半身会越出原版 AABB。候选查询用有界扩大盒，再把非探头候选收回到
+     * 原搜索盒；只有正在探头的玩家可以获得额外候选机会，原版候选顺序和非玩家范围不变。
+     */
+    @WrapOperation(method = TARGET_METHOD,
+            at = @At(value = "INVOKE",
+                    target = "Lnet/minecraft/world/level/Level;getEntities("
+                            + "Lnet/minecraft/world/entity/Entity;Lnet/minecraft/world/phys/AABB;"
+                            + "Ljava/util/function/Predicate;)Ljava/util/List;"))
+    private static List<Entity> kinetic$peekCandidateSearch(
+            Level level, Entity shooter, AABB searchBox, Predicate<Entity> filter,
+            Operation<List<Entity>> original) {
+        AABB expanded = Gd656PeekCompat.expandSearch(searchBox);
+        if (expanded == searchBox) {
+            return original.call(level, shooter, searchBox, filter);
+        }
+        List<Entity> found = original.call(level, shooter, expanded, filter);
+        int firstDropped = -1;
+        for (int i = 0; i < found.size(); i++) {
+            if (!Gd656PeekCompat.preserveCandidate(found.get(i), searchBox)) {
+                firstDropped = i;
+                break;
+            }
+        }
+        if (firstDropped < 0) {
+            return found;
+        }
+        List<Entity> kept = new ArrayList<>(found.size());
+        kept.addAll(found.subList(0, firstDropped));
+        for (int i = firstDropped; i < found.size(); i++) {
+            Entity candidate = found.get(i);
+            if (Gd656PeekCompat.preserveCandidate(candidate, searchBox)) {
+                kept.add(candidate);
+            }
+        }
+        return kept;
+    }
 
     @Inject(method = TARGET_METHOD, at = @At("HEAD"))
     private static void kinetic$resetQueryState(Level level, Entity shooter, Vec3 start, Vec3 end,
@@ -72,7 +113,7 @@ public class ProjectileUtilMixin {
 
         ProjectilePlayerHitQuery.SupportedPose pose = ProjectilePlayerHitQuery.supportedPose(player);
         if (pose == ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED) {
-            return original.call(inflatedBounds, start, end);
+            return ProjectilePlayerHitQuery.clipVanilla(player, inflatedBounds, start, end);
         }
         try {
             HitRig rig = ProjectilePlayerHitQuery.raycastPlayer(

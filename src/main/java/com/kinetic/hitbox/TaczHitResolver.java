@@ -44,6 +44,12 @@ public final class TaczHitResolver {
         EntityKineticBullet.EntityResult original = (EntityKineticBullet.EntityResult) originalObject;
         Entity owner = projectile.getOwner();
         Entity originalEntity = original == null ? null : original.getEntity();
+        // GD656Peek 0.1.1 在 TaCZ 的 getHitResult HEAD 直接返回玩家命中，绕过了 TaCZ 的
+        // 伤害忽略/队伍过滤；进入 KINETIC 复核前按同一谓词丢掉这类原结果。
+        if (originalEntity instanceof Player originalPlayer && !canHit(owner, originalPlayer)) {
+            original = null;
+            originalEntity = null;
+        }
         double originalDistance = original == null ? Double.POSITIVE_INFINITY
                 : start.distanceToSqr(original.getHitPos());
         Map<Player, Evaluation> evaluations = new HashMap<>();
@@ -125,6 +131,11 @@ public final class TaczHitResolver {
 
         for (var result : original) {
             Entity entity = result.getEntity();
+            if (entity instanceof Player player && !canHit(owner, player)) {
+                // 同单目标：GD656Peek 的 getHitResult 覆盖会绕过 TaCZ 的过滤，这里补偿。
+                changed = true;
+                continue;
+            }
             present.add(entity);
             if (!(entity instanceof Player player)) {
                 work.add(result);

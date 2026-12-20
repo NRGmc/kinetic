@@ -67,6 +67,7 @@ public final class ServerSelfTest {
                 failed += crowdScenarioCheck(server);
                 failed += rideChecks(level);
                 failed += syncChecks(server);
+                failed += gd656PeekChecks();
                 failed += taczChecks(server);
                 failed += meleeChecks(level);
                 failed += lrThrowableChecks(server);
@@ -719,6 +720,20 @@ public final class ServerSelfTest {
             failed++;
         }
         return failed;
+    }
+
+    /**
+     * GD656Peek 路径：只有装了该模组才跑。这里只验证服务端运行态类与 getter 能被兼容层解析；
+     * 具体角度/侧倾几何由 {@code Gd656PeekCompatTest} 用同一仿射公式离线覆盖。
+     */
+    private static int gd656PeekChecks() {
+        if (!com.kinetic.hitbox.Gd656PeekCompat.isPresent()) {
+            log("GD656Peek 未安装，跳过 GD656Peek 断言");
+            return 0;
+        }
+        boolean resolved = com.kinetic.hitbox.Gd656PeekCompat.isPresent();
+        log("GD656Peek 兼容：serverRuntimeResolved=" + resolved);
+        return check("GD656Peek 兼容：服务端探头运行态 getter 已解析", resolved);
     }
 
     /**

@@ -36,6 +36,7 @@
 | LesRaisins Tactical | 近战、投掷物与角色动画 | LR `0.4.4` 的玩家投掷物直接命中仅按 [LR 专项契约](visual-gameplay-boundary.md#bclr-throwable-player-model-hitbox) 执行；未列出的 LR 版本与命中路径不由此推定 |
 | SlashBlade | 太刀模型、攻击特效及武器玩法 | 提供连招动画 |
 | Sophisticated Backpacks | 背包模型及背包玩法 | 接入背包渲染 |
+| GD656Peek `0.1.1` | 探头输入、服务端角度/侧移、客户端侧倾与可选 PlayerAnimator 动画 | 不改变按键、移动、速度或镜头；在 KINETIC 自定义玩家渲染下补齐同一整体侧倾，并按服务端角度旋转现有玩家直接命中形状；详见 [实现](../../architecture/integration/gd656peek.md) |
 
 ### BC.far-weapons-may-render-as-simplified-lod
 

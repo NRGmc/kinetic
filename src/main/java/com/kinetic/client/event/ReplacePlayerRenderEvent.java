@@ -4,6 +4,7 @@ import com.kinetic.Kinetic;
 import com.kinetic.capability.PlayerAnimatableCapability;
 import com.kinetic.capability.PlayerAnimatableCapabilityProvider;
 import com.kinetic.client.compat.FirstPersonCompat;
+import com.kinetic.client.compat.Gd656PeekRenderCompat;
 import com.kinetic.client.compat.PlayerAnimatorCompat;
 import com.kinetic.client.compat.realcamera.RealCameraCompat;
 import com.kinetic.config.ClientConfig;
@@ -14,12 +15,17 @@ import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderPlayerEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 @Mod.EventBusSubscriber(value = Dist.CLIENT)
 public class ReplacePlayerRenderEvent {
-    @SubscribeEvent
+    /**
+     * LOWEST：让 GD656Peek 先在默认优先级决定并施加它自己的 legacy 侧倾；KINETIC 只在
+     * 它因 PlayerAnimator 分支跳过侧倾时补上同一变换，随后接管自定义模型渲染。
+     */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onRender(RenderPlayerEvent.Pre event) {
         if (!Kinetic.isAvailable()) {
             return;
@@ -39,6 +45,8 @@ public class ReplacePlayerRenderEvent {
             var ctx = RenderUtil.extractRenderContext();
             if (cap.isInitializedAndEnabled()) {
                 if (shouldDrawSelfModel(cap, playerSelf)) {
+                    Gd656PeekRenderCompat.applyMissingLegacyTilt(event.getPoseStack(),
+                            event.getEntity(), event.getPartialTick());
                     event.setCanceled(true);
                     RegisterEntityRenderersEvent.getPlayerRenderer().render(
                             event.getEntity(), event.getEntity().getYRot(), event.getPartialTick(),

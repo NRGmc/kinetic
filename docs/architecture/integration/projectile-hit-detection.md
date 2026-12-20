@@ -27,6 +27,10 @@ TaCZ 不使用 `ProjectileUtil`，而是有自己的 `EntityUtil.getHitResult` �
 
 玩家姿态不受支持时，该候选沿用原版 AABB 窄相并继续参与统一的最近目标比较。形状查询异常时，当前候选沿用已膨胀的原版 AABB clip。玩家形状命中点仍返回实际线段交点。非玩家命中与候选谓词继续采用原有职责。
 
+## GD656Peek 探头姿态
+
+安装 GD656Peek `0.1.1` 时，服务端 `PeekServerRuntime` 的探头角度会让玩家整体侧倾；该状态由 `Gd656PeekCompat` 只读反射取得，缺失模组时不参与。候选收集仍由调用方 `getEntityHitResult` 的搜索盒决定，但 `ProjectileUtilMixin` 在 `Level.getEntities` 调用点先用横向扩大 `1.5` 格的盒查询，再把结果收回到原搜索盒：只有正在探头、且上半身会移出原 AABB 的玩家获得额外候选机会；非玩家和未探头玩家的候选范围与顺序不变。窄相先把世界射线逆变换到未侧倾的玩家空间，再使用既有逐骨骼 `HitRig`；姿态不支持（蹲伏、骑乘、未知模型）时对原版膨胀 AABB 做同一逆变换并保留原 AABB 判据。完整契约、客户端渲染兜底与限制见 [GD656Peek 探头姿态](gd656peek.md)。
+
 ## 验收证据
 
 服务端 `ServerSelfTest.edgeGapChecks` 覆盖实体箱内但模型外的缝隙、`inflate`、正中命中、不同朝向、头顶超出物理 AABB、最近候选和姿态回退。`proneChecks` 断言卧姿头端命中 `HEAD`、脚端命中 `BODY`，并独立确认目标确实进入候选集且射线不与物理 AABB 相交。`crowdScenarioCheck` 在 64 个目标、8 条射线下测量实际 `ProjectileUtil` 调用路径。`HitPoseFactoryTest` 覆盖站姿/卧姿、头部转动、胸段侧弯、四向身体朝向、步态相位、旧顶/手臂/卧姿腿夹具、未知模型拒绝以及内层/外层皮肤边界切换；当前专用服务器自检为 `TOTAL=116 FAIL=0`，其中包含这些通用路径以及 TaCZ 专项段。几何和变换细节见[玩家受击箱实验计划](../../future/hit-shape.md)，当前运行结果见[支持状态](../../status/support-and-verification.md)。
