@@ -26,20 +26,46 @@ public final class TaczGunPoseProvider {
         if (gun == null) {
             return null;
         }
-        var index = TimelessAPI.getCommonGunIndex(gun.getGunId(stack)).orElse(null);
+        var gunId = gun.getGunId(stack);
+        if (gunId == null) {
+            return null;
+        }
+        var index = TimelessAPI.getCommonGunIndex(gunId).orElse(null);
         if (index == null) {
             return null;
         }
-        String type = index.getType();
+        String type = animationType(index.getType());
+        String prefix;
         if (pose == ProjectilePlayerHitQuery.SupportedPose.PRONE) {
-            return (moving ? "tac:climb:" : "tac:climbing:") + type;
+            prefix = moving ? "tac:climb:" : "tac:climbing:";
+        } else if (IGunOperator.fromLivingEntity(player).getSynAimingProgress() > 0.0f) {
+            prefix = "tac:aim:";
+        } else if (sprinting && player.onGround()) {
+            prefix = "tac:run:";
+        } else {
+            prefix = "tac:hold:";
         }
-        if (IGunOperator.fromLivingEntity(player).getSynAimingProgress() > 0.0f) {
-            return "tac:aim:" + type;
+        // 与客户端 ConditionTAC 对齐：先看具体枪 id 的覆盖动画（如 minigun），
+        // 只有当前内置动画确实存在才采用，否则走枪型分类。
+        String custom = prefix.substring(0, prefix.length() - 1) + "$" + gunId;
+        if (HitPoseFactory.hasGunAnimation(player, custom)) {
+            return custom;
         }
-        if (sprinting && player.onGround()) {
-            return "tac:run:" + type;
+        return prefix + type;
+    }
+
+    /**
+     * 与客户端 {@code TacCompatInner.getGunTypeAnimation} 保持同一分类：TaCZ 除了
+     * rifle/pistol/rpg，还会返回 smg/shotgun/sniper/dmr/mg；客户端把这些都画成 rifle，
+     * 服务端若直接拼接原始 type 就会找不到动画并把精确形状判为不可用，最终退回 TaCZ AABB。
+     */
+    static String animationType(String taczType) {
+        if ("pistol".equalsIgnoreCase(taczType)) {
+            return "pistol";
         }
-        return "tac:hold:" + type;
+        if ("rpg".equalsIgnoreCase(taczType)) {
+            return "rpg";
+        }
+        return "rifle";
     }
 }

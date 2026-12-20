@@ -62,4 +62,4 @@ KINETIC 的 `ReplacePlayerRenderEvent` 注册在 `EventPriority.LOWEST`，保证
 - 验证正逆变换在脚底与头部坐标往返；
 - 用 `HitPoseFactory` 的真实 `2_steve` 站立形状验证四个 yaw、左右 30° 的头部在侧倾后仍可命中 `HEAD`，且同一射线在 yaw 0 的直立形状上落空。
 
-专用服务器自检仅在检测到 `PeekServerRuntime` 类时追加一条服务端运行态检查：临时构造该版本的 `ServerPeekState` 并将 `currentAngleDeg` 设为 `-15°`，由 `Gd656PeekCompat.activeLean` 实际读回并断言角度；这覆盖 getter 解析和按玩家取状态两层，而不只是类名存在。没有该模组时跳过，不改变无 TaCZ/无 GD656Peek 的基线。TaCZ 的原有 `TOTAL=116` 与无 TaCZ 的 `TOTAL=81` 基线仍须保持，安装 GD656Peek 的临时验证记录见 [验证台账](../../status/verification-ledger.md)。
+专用服务器自检仅在检测到 `PeekServerRuntime` 类时追加一条服务端运行态检查：临时构造该版本的 `ServerPeekState` 并将 `currentAngleDeg` 设为 `-15°`，由 `Gd656PeekCompat.activeLean` 实际读回并断言角度；这覆盖 getter 解析和按玩家取状态两层，而不只是类名存在。没有该模组时跳过，不改变无 TaCZ/无 GD656Peek 的基线。当前 TaCZ 基线为 `TOTAL=404`，临时安装 GD656Peek 后为 `TOTAL=405`（仅多这一条检查），无 TaCZ 基线为 `TOTAL=81`；安装 GD656Peek 的临时验证记录见 [验证台账](../../status/verification-ledger.md)。

@@ -1371,15 +1371,294 @@ public final class ServerSelfTest {
             target.setPose(net.minecraft.world.entity.Pose.STANDING);
             target.refreshDimensions();
             target.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
-            retire(target);
-            retire(shooter);
+            try {
+                failed += taczRealGunLayerChecks(target, shooter, find, direct, onTick);
+            } finally {
+                retire(target);
+                retire(shooter);
+            }
         } catch (Throwable t) {
             log("TaCZ 检查异常：" + t);
+            t.printStackTrace();
             failed++;
         } finally {
             com.kinetic.hitbox.HitShapeProbe.enabled = probeBefore;
         }
         return failed;
+    }
+
+    /**
+     * 真实 TaCZ 枪种与内外层命中回归。旧自检目标是空手，只会走 idle/climbing；
+     * 实战里目标持枪才会走 tac:* 动画，原始 gun type 分类错误正藏在这条分支。
+     */
+    private static int taczRealGunLayerChecks(
+            net.minecraft.world.entity.player.Player target,
+            net.minecraft.world.entity.projectile.Arrow shooter,
+            java.lang.reflect.Method find, java.lang.reflect.Method direct,
+            java.lang.reflect.Method onTick) throws Exception {
+        record GunProbe(String id, net.minecraft.world.item.ItemStack stack, GunState state,
+                        net.minecraft.world.phys.Vec3 from, net.minecraft.world.phys.Vec3 to) {
+        }
+        record BandProbe(String id, net.minecraft.world.item.ItemStack stack,
+                         net.minecraft.world.phys.Vec3 from, net.minecraft.world.phys.Vec3 to) {
+        }
+        int failed = 0;
+        boolean outerBefore = com.kinetic.config.ServerConfig.PLAYER_HITBOX_OUTER_SKIN.get();
+        var originalItem = target.getMainHandItem().copy();
+        java.util.List<GunProbe> probes = new java.util.ArrayList<>();
+        java.util.List<BandProbe> bands = new java.util.ArrayList<>();
+        String[] guns = {"m4a1", "m1911", "rpg7", "hk_mp5a5", "aa12", "m700",
+                "m1866", "m249", "minigun"};
+        try {
+            for (String id : guns) {
+                var stack = taczGunStack(new net.minecraft.resources.ResourceLocation("tacz", id));
+                target.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, stack);
+                for (GunState state : GunState.values()) {
+                    applyTargetState(target, state);
+                    var sample = com.kinetic.hitbox.PlayerPoseHistory.live(target);
+                    String expected = expectedGunAnimation(id, state);
+                    failed += check("TaCZ 真枪姿态：" + id + " " + state.label
+                                    + " 使用客户端同类动画",
+                            expected.equals(sample.gunAnimation()));
+                    HitRig shape = buildTaczRig(sample, true);
+                    failed += check("TaCZ 真枪姿态：" + id + " " + state.label
+                            + " 外层形状可用", shape != null && shape.isBuilt());
+                    if (shape == null) {
+                        continue;
+                    }
+                    double[] centre = highestHeadCentre(shape);
+                    var worldCentre = taczWorldPoint(sample, centre);
+                    var from = worldCentre.add(0.0, 0.0, -2.0);
+                    var to = worldCentre.add(0.0, 0.0, 2.0);
+                    probes.add(new GunProbe(id, stack, state, from, to));
+                }
+
+                // 同一条真实 EntityUtil 射线：内层形状明确落空，外层帽檐必须补回命中；
+                // 未接管的 TaCZ 窄相也必须为空，避免把原 AABB 命中误当成本功能通过。
+                applyTargetState(target, GunState.STANDING);
+                var sample = com.kinetic.hitbox.PlayerPoseHistory.live(target);
+                HitRig inner = buildTaczRig(sample, false);
+                HitRig outer = buildTaczRig(sample, true);
+                double[] band = outerHeadBand(inner, outer);
+                failed += check("TaCZ 真枪外层：" + id + " 存在可区分的帽檐高度带", band != null);
+                if (band != null) {
+                    var worldBand = taczWorldPoint(sample, band);
+                    var from = worldBand.add(0.0, 0.0, -2.0);
+                    var to = worldBand.add(0.0, 0.0, 2.0);
+                    bands.add(new BandProbe(id, stack, from, to));
+                }
+            }
+
+            // Forge ConfigValue.set 会自动保存 TOML；不要为每发子弹反复写配置。
+            // 每档只切换一次，同时保证两层看到的是完全相同的真实枪场景。
+            for (boolean outer : new boolean[]{false, true}) {
+                com.kinetic.config.ServerConfig.PLAYER_HITBOX_OUTER_SKIN.set(outer);
+                for (GunProbe probe : probes) {
+                    target.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, probe.stack());
+                    applyTargetState(target, probe.state());
+                    captureCurrentPose(target, onTick);
+                    var sample = com.kinetic.hitbox.PlayerPoseHistory.at(target, 0);
+                    String expected = expectedGunAnimation(probe.id(), probe.state());
+                    failed += check("TaCZ 真枪历史样本：" + probe.id() + " " + probe.state().label
+                                    + " 同步动画",
+                            sample != null && expected.equals(sample.gunAnimation()));
+                    com.kinetic.hitbox.HitShapeProbe.lastBranch = null;
+                    com.kinetic.hitbox.HitShapeProbe.lastError = null;
+                    Object hit = find.invoke(null, shooter, probe.from(), probe.to());
+                    String branch = com.kinetic.hitbox.HitShapeProbe.lastBranch;
+                    failed += check("TaCZ 真枪命中：" + probe.id() + " " + probe.state().label
+                                    + (outer ? " 外层" : " 内层") + " 不走 AABB 回退",
+                            hit != null && entityOf(hit) == target
+                                    && branch != null && !branch.contains("fallback")
+                                    && com.kinetic.hitbox.HitShapeProbe.lastError == null);
+                }
+            }
+            com.kinetic.config.ServerConfig.PLAYER_HITBOX_OUTER_SKIN.set(true);
+            for (BandProbe probe : bands) {
+                target.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, probe.stack());
+                applyTargetState(target, GunState.STANDING);
+                captureCurrentPose(target, onTick);
+                Object original = direct.invoke(null, shooter, target, probe.from(), probe.to());
+                com.kinetic.hitbox.HitShapeProbe.lastBranch = null;
+                var live = com.kinetic.hitbox.PlayerPoseHistory.at(target, 0);
+                HitRig directShape = com.kinetic.hitbox.ProjectilePlayerHitQuery.raycastSample(
+                        target, live, live.position(), probe.from(), probe.to(), 0.0, true);
+                Object hit = find.invoke(null, shooter, probe.from(), probe.to());
+                if (original != null || hit == null || entityOf(hit) != target) {
+                    log("TaCZ 真枪帽檐诊断 id=" + probe.id() + " original=" + original
+                            + " shaped=" + hit + " entity=" + entityOf(hit) + " branch="
+                            + com.kinetic.hitbox.HitShapeProbe.lastBranch
+                            + " directShape=" + (directShape != null) + " gun=" + live.gunAnimation());
+                }
+                failed += check("TaCZ 真枪外层：" + probe.id()
+                                + " 帽檐由原路径落空、形状路径命中",
+                        original == null && hit != null && entityOf(hit) == target);
+            }
+        } finally {
+            target.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, originalItem);
+            applyTargetState(target, GunState.STANDING);
+            if (com.kinetic.config.ServerConfig.PLAYER_HITBOX_OUTER_SKIN.get() != outerBefore) {
+                com.kinetic.config.ServerConfig.PLAYER_HITBOX_OUTER_SKIN.set(outerBefore);
+            }
+            com.kinetic.hitbox.PlayerPoseHistory.clear(target);
+        }
+        return failed;
+    }
+
+    private static void applyTargetState(net.minecraft.world.entity.player.Player target,
+                                         GunState state) {
+        target.setPose(state.prone ? net.minecraft.world.entity.Pose.SWIMMING
+                : net.minecraft.world.entity.Pose.STANDING);
+        target.setSwimming(false);
+        target.setSprinting(state.sprinting);
+        // 服务端命中样本只看 walkAnimation.speed/position 与 onGround；手写状态，
+        // 不依赖 FakePlayer 是否真的跑了物理模拟。
+        target.walkAnimation.setSpeed(state.moving ? 0.3F : 0.0F);
+        target.walkAnimation.position(state.moving ? 0.37F : 0.0F);
+        target.setOnGround(true);
+        target.refreshDimensions();
+    }
+
+    private enum GunState {
+        STANDING("站立", false, false, false, "tac:hold:"),
+        WALKING("行走", false, true, false, "tac:hold:"),
+        SPRINTING("奔跑", false, true, true, "tac:run:"),
+        PRONE("趴下", true, false, false, "tac:climbing:"),
+        PRONE_MOVING("趴下移动", true, true, false, "tac:climb:");
+
+        final String label;
+        final boolean prone;
+        final boolean moving;
+        final boolean sprinting;
+        final String gunPrefix;
+
+        GunState(String label, boolean prone, boolean moving, boolean sprinting,
+                 String gunPrefix) {
+            this.label = label;
+            this.prone = prone;
+            this.moving = moving;
+            this.sprinting = sprinting;
+            this.gunPrefix = gunPrefix;
+        }
+    }
+
+    /** 清空旧采样后再走 TaCZ 真实 onPlayerTick 注入，确保 TaczHitResolver 用到当前持枪姿态。 */
+    private static void captureCurrentPose(net.minecraft.world.entity.player.Player target,
+                                           java.lang.reflect.Method onTick) throws Exception {
+        com.kinetic.hitbox.PlayerPoseHistory.clear(target);
+        onTick.invoke(null, target);
+    }
+
+    private static String gunAnimationType(String id) {
+        return switch (id) {
+            case "m1911" -> "pistol";
+            case "rpg7" -> "rpg";
+            default -> "rifle";
+        };
+    }
+
+    /** 客户端 ConditionTAC 的枪 id 覆盖动画；服务端只在内置资源存在时才会采用。 */
+    private static String expectedGunAnimation(String id, GunState state) {
+        if ("minigun".equals(id)) {
+            return state.gunPrefix.substring(0, state.gunPrefix.length() - 1)
+                    + "$tacz:minigun";
+        }
+        return state.gunPrefix + gunAnimationType(id);
+    }
+
+    private static net.minecraft.world.item.ItemStack taczGunStack(
+            net.minecraft.resources.ResourceLocation gunId) throws Exception {
+        Class<?> modItems = Class.forName("com.tacz.guns.init.ModItems");
+        Object registryObject = modItems.getField("MODERN_KINETIC_GUN").get(null);
+        var stack = new net.minecraft.world.item.ItemStack(
+                (net.minecraft.world.item.Item) registryObject.getClass().getMethod("get")
+                        .invoke(registryObject));
+        Class<?> igunClass = Class.forName("com.tacz.guns.api.item.IGun");
+        Object igun = igunClass.getMethod("getIGunOrNull", net.minecraft.world.item.ItemStack.class)
+                .invoke(null, stack);
+        igunClass.getMethod("setGunId", net.minecraft.world.item.ItemStack.class,
+                        net.minecraft.resources.ResourceLocation.class)
+                .invoke(igun, stack, gunId);
+        return stack;
+    }
+
+    /** 每次使用独立 builder，避免内层引用在切外层时被原地重建覆盖。 */
+    private static HitRig buildTaczRig(com.kinetic.hitbox.HitPoseSample sample,
+                                       boolean outer) throws Exception {
+        Class<?> factory = Class.forName("com.kinetic.hitbox.HitPoseFactory");
+        var build = factory.getDeclaredMethod("build", com.kinetic.hitbox.HitPoseSample.class,
+                boolean.class);
+        build.setAccessible(true);
+        return (HitRig) build.invoke(null, sample, outer);
+    }
+
+    private static double[] highestHeadCentre(HitRig rig) {
+        int best = -1;
+        double top = -Double.MAX_VALUE;
+        for (int i = 0; i < rig.boxCount(); i++) {
+            if (rig.boxPart(i) == HitPart.HEAD && rig.boxCenterY(i) + rig.boxHalfY(i) > top) {
+                best = i;
+                top = rig.boxCenterY(i) + rig.boxHalfY(i);
+            }
+        }
+        return best < 0 ? null : new double[]{rig.boxCenterX(best), rig.boxCenterY(best),
+                rig.boxCenterZ(best)};
+    }
+
+    /** HitPoseFactory 局部坐标 → 世界坐标；与 ProjectilePlayerHitQuery 的 180-yaw 互逆。 */
+    private static net.minecraft.world.phys.Vec3 taczWorldPoint(
+            com.kinetic.hitbox.HitPoseSample sample, double[] local) {
+        double yaw = Math.toRadians(180.0 - sample.bodyYaw());
+        double cos = Math.cos(yaw);
+        double sin = Math.sin(yaw);
+        return new net.minecraft.world.phys.Vec3(
+                sample.position().x + local[0] * cos + local[2] * sin,
+                sample.position().y + local[1],
+                sample.position().z - local[0] * sin + local[2] * cos);
+    }
+
+    private static double[] outerHeadBand(HitRig inner, HitRig outer) {
+        if (inner == null || outer == null) {
+            return null;
+        }
+        double innerTop = -Double.MAX_VALUE;
+        for (int i = 0; i < inner.boxCount(); i++) {
+            if (inner.boxPart(i) == HitPart.HEAD) {
+                innerTop = Math.max(innerTop, inner.boxCenterY(i) + inner.boxHalfY(i));
+            }
+        }
+        int best = -1;
+        double outerTop = -Double.MAX_VALUE;
+        for (int i = 0; i < outer.boxCount(); i++) {
+            double top = outer.boxCenterY(i) + outer.boxHalfY(i);
+            if (outer.boxPart(i) == HitPart.HEAD && top > outerTop) {
+                best = i;
+                outerTop = top;
+            }
+        }
+        if (best < 0 || !(outerTop > innerTop + 1.0e-6)) {
+            return null;
+        }
+        // OBB 的最高点通常在角上，不能拿盒中心的 X/Z 搭配最高 Y。沿真实世界轴
+        // 包围盒小范围采样，并要求同一局部射线内层确实 miss、外层确实 hit。
+        double cx = outer.boxCenterX(best);
+        double cz = outer.boxCenterZ(best);
+        double hx = outer.boxHalfX(best);
+        double hz = outer.boxHalfZ(best);
+        for (int yi = 0; yi < 12; yi++) {
+            double y = innerTop + (outerTop - innerTop) * (yi + 1) / 13.0;
+            for (int xi = 0; xi <= 16; xi++) {
+                double x = cx - hx + 2.0 * hx * xi / 16.0;
+                boolean innerMiss = !inner.raycastSegment(x, y, cz - hz - 0.5,
+                        x, y, cz + hz + 0.5, 0.0);
+                boolean outerHit = outer.raycastSegment(x, y, cz - hz - 0.5,
+                        x, y, cz + hz + 0.5, 0.0);
+                if (innerMiss && outerHit) {
+                    return new double[]{x, y, cz};
+                }
+            }
+        }
+        return null;
     }
 
     /** LR 的 throwable 使用自己的静态实体查询，不经过 ProjectileUtil。 */

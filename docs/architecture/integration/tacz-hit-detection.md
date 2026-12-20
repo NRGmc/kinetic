@@ -38,7 +38,7 @@
 `HitPoseFactory` 只对内置玩家模型 `misc/2_steve` 与 `misc/1_alex` 构建形状；模型 ID 来自玩家模型能力与服务器模型目录的 `ModelSelectionService.displayId` 结果，未知或非内置玩家模型在 `supportedPose` 中直接判为 `UNSUPPORTED`，退回 TaCZ 原 AABB，不套用中性 Steve。动画和几何从模组内置资源读取，不依赖客户端当前渲染帧：
 
 - 基础动画：站立静止 `idle`、行走 `walk`、疾跑 `run`、卧姿 `climbing`。卧姿几何已包含动画 Root 的放平变换，不再额外套用旧静态 `ProneTransform`。
-- 持枪叠加：`TaczGunPoseProvider` 根据主手枪械、瞄准进度、疾跑和卧姿选择 `tac:hold:<type>`、`tac:aim:<type>`、`tac:run:<type>`、`tac:climbing:<type>` 或 `tac:climb:<type>`（`<type>` 取自 TaCZ 枪械索引的 `getType()`）；该提供者只在 TaCZ 存在时由 TaCZ mixin 注册，公共命中层不依赖 TaCZ 类型。
+- 持枪叠加：`TaczGunPoseProvider` 根据主手枪械、瞄准进度、疾跑和卧姿选择 `tac:hold:`、`tac:aim:`、`tac:run:`、`tac:climbing:` 或 `tac:climb:` 前缀。枪型后缀与客户端 `TacCompatInner.getGunTypeAnimation` 同规则：`pistol` 保留、`rpg` 保留，其余 `rifle`/`smg`/`shotgun`/`sniper`/`dmr`/`mg`/未知类型统一为 `rifle`，避免服务端拼出 `tac:hold:smg` 等不存在的动画而把整组形状判为不可用并退回 TaCZ AABB。内置 `tac.animation.json` 存在按具体枪 id 的覆盖动画时（如 `tac:hold$tacz:minigun`），且当前目标模型资源确实包含该名字，则优先选用该覆盖名，与客户端 `ConditionTAC` 一致；不存在时回到枪型动画。该提供者只在 TaCZ 存在时由 TaCZ mixin 注册，公共命中层不依赖 TaCZ 类型。
 - 头部：服务端 `yBodyRot` 作为身体朝向，`yHeadRot − yBodyRot` 夹到 ±85° 后作为 `kinetic.head_yaw`，`-xRot` 作为 `kinetic.head_pitch`；主模型和枪械叠加都使用同一头部输入。姿态表达式支持比较、条件、`!`、`math.*` 与头部/潜行查询，未知表达式使 rig 不可用而不是猜值。
 - 缓存：`HitPoseFactory.rigFor` 按玩家、样本 tick 和包含姿态/模型/枪动画/步态相位/头部输入的签名缓存几何；`PlayerPoseHistory` 每玩家最多保留与 TaCZ 相同数量的样本。每 tick 的样本采集中在 TaCZ 延迟修正开启且 TaCZ 自己的 `HitboxHelper` 更新时才发生，没有新增网络包。
 
@@ -49,7 +49,7 @@ GD656Peek `0.1.1` 自己也有 TaCZ 兼容 Mixin：在 `EntityUtil.getHitResult`
 ## 回退与限制
 
 - **仅服务端状态**：形状是服务端按内置资产和玩家状态求值的近似动画几何，不是客户端 GPU 骨骼回读；客户端上传的骨骼矩阵或 hitbox 从不作为权威输入。真实客户端中每个枪械数据包/动画的视觉对应关系尚未实机逐帧验收。
-- **支持范围**：玩家目标且模型为内置 `2_steve`/`1_alex`、姿态为站姿（含头部转动、行走、疾跑、持枪叠加）或卧姿（`Pose.SWIMMING`、非游泳且非鞘翅飞行）。潜行、骑乘、游泳、鞘翅、其他姿态、非内置玩家模型和未知枪械动画类型沿用 TaCZ 原 AABB；这些姿态没有 KINETIC 形状保证。
+- **支持范围**：玩家目标且模型为内置 `2_steve`/`1_alex`、姿态为站姿（含头部转动、行走、疾跑、持枪叠加）或卧姿（`Pose.SWIMMING`、非游泳且非鞘翅飞行）。TaCZ 枪种均按上节规则归一，未知枪种不会单独触发不可用；没有枪械索引时只按基础动画求值，按枪 id 的覆盖动画仅在资源存在时采用。潜行、骑乘、游泳、鞘翅、其他姿态、非内置玩家模型以及形状/资源/动画求值失败仍沿用 TaCZ 原 AABB；这些姿态没有 KINETIC 形状保证。开火/换弹中的枪械动画不在服务端姿态范围，服务端仍以 hold/aim/climbing 非开火叠加入账。
 - **皮肤层配置**：`serverconfig` 的 `PlayerHitboxOuterSkin`（默认 `false`）选择内层皮肤形状；设为 `true` 时在内层基础上并入 Hat、Jacket、袖子、裤腿和 `UpBody` 外套副本，作为尺寸扩展（内层盒始终保留，内层命中仍有效，不要求先命中外层）。两种层分别缓存并随配置切换重建，手部的 `inflate` 不视为外层叠加层。
 - **单目标非玩家后继**：若 TaCZ 单目标原命中是玩家、模型复核未命中且没有其他玩家模型命中，本层返回 `null`，不会继续扫描同一 tick 后方的非玩家 AABB 目标；多目标路径不受此限制。
 - **候选余量**：为补回延迟期间移出 TaCZ 原粗筛的玩家，候选盒比 TaCZ 的 `inflate(1.0)` 多一个有界历史余量；非玩家目标仍使用 TaCZ 原 AABB，不因该余量获得模型形状。候选超过 `96` 个或余量超上限时保持保守回退。
@@ -60,16 +60,17 @@ GD656Peek `0.1.1` 自己也有 TaCZ 兼容 Mixin：在 `EntityUtil.getHitResult`
 
 ## 自检与证据
 
-`KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1` 的 Forge 专用服务器自检（TaCZ `1.2.0-hotfix`）当前为 `TOTAL=116 FAIL=0`。其中 TaCZ 段包括：
+`KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1` 的 Forge 专用服务器自检（TaCZ `1.2.0-hotfix`）当前为 `TOTAL=404 FAIL=0`。其中 TaCZ 段包括：
 
 - 四个运行期反射断言：`TaczBulletSpawnMixin`、`TaczHitboxHistoryMixin`、`TaczEntityUtilMixin` 的 handler 已合并到目标类，且枪械动画提供者已注册。
+- 真实持枪姿态：用真实 TaCZ 枪械索引与 `IGun` 枪弹栈覆盖 `m4a1`、`m1911`、`rpg7`、`hk_mp5a5`、`aa12`、`m700`、`m1866`、`m249`、`minigun` 九把枪，分别在站立、行走、奔跑、趴下、趴下移动下检查 `PlayerPoseHistory.live` 枪械动画、内/外层形状构建与真实 `EntityUtil.findEntityOnPath` 命中；断言命中不走 AABB 回退、外层帽檐带只在外层命中、历史样本保持同一动画。`smg`/`shotgun`/`sniper`/`dmr`/`mg` 必须归一为 `rifle`；`minigun` 必须选中 `tac:*$tacz:minigun` 覆盖动画而不是通用步枪姿势。
 - 真实 TaCZ 子弹构造器：取已加载枪械索引（自检中为 `tacz:qr_24`），设置 `xOld=0.5`、当前位置 `x=1.0`，调用 `ModernKineticGunScriptAPI` 使用的公开 9 参构造器；断言实体位置与私有 `startPos` 都是当前眼位 `(1.0, 101.62, 0.5)`，而不是 TaCZ 原半 tick 位置 `0.75`。
 - 单目标/多目标静止缝隙否决、中心命中、候选补充、稳定排序、旁观者排除。
 - 服务端配置 `PlayerHitboxOuterSkin`：`false` 时 35 盒、`true` 时 46 盒（2_steve 站姿，外层盒包含全部内层盒），外层帽子顶部从 2.0 抬到 2.03125；内层中心射线在两种模式都命中，帽子带仅外层命中，切回内层后缓存刷新。
 - 真实位置差构造的 ping=1 历史样本：三帧移动样本与 TaCZ `getVelocity`/`getBoundingBox` 一致，四个水平方向都能在历史样本位置补命中；不使用 `setDeltaMovement` 伪造速度。
 - 卧姿腿超出 AABB 的补命中、卧姿头端/脚端 `HEAD`/`BODY` 分区。
 
-单元测试覆盖 `HitPoseFactoryTest`（站姿/卧姿、头部转动、胸段侧弯、四向身体朝向、步态相位、旧顶/手臂/卧姿腿夹具、未知模型拒绝）和 `TaczBulletSpawnTest`（移动与左右平移起点）。无 TaCZ 的同一服务器自检为 `TOTAL=81 FAIL=0`，日志确认跳过 TaCZ 断言且无类加载错误，验证可选依赖隔离。这些是可重复的离线/专用服务器结果，不是真实客户端开枪、伤害结算或 GPU 视觉验收；没有启动 Minecraft 客户端。
+单元测试覆盖 `HitPoseFactoryTest`（站姿/卧姿、头部转动、胸段侧弯、四向身体朝向、步态相位、旧顶/手臂/卧姿腿夹具、未知模型拒绝、全部 TaCZ 枪型归一及按枪 id 覆盖动画）和 `TaczBulletSpawnTest`（移动与左右平移起点）。全量单元测试为 `1048 tests / 0 failures / 0 errors / 12 skipped`；无 TaCZ 的同一服务器自检为 `TOTAL=81 FAIL=0`，日志确认跳过 TaCZ 断言且无类加载错误，验证可选依赖隔离；临时安装 GD656Peek 后为 `TOTAL=405 FAIL=0`。这些是可重复的离线/专用服务器结果，不是真实客户端开枪、伤害结算或 GPU 视觉验收；没有启动 Minecraft 客户端。
 
 ## 多帧动画受击箱审查图
 

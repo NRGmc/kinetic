@@ -54,6 +54,20 @@ final class HitPoseFactory {
         return gunProvider != null;
     }
 
+    /**
+     * 内置模型是否带有某个 TaCZ 动画名。客户端 ConditionTAC 允许按具体枪 id
+     * （{@code tac:hold$tacz:minigun}）覆盖通用枪型动画；服务端必须用同一份资源
+     * 判断，只有确实存在该动画时才选中，否则仍回退到枪型分类。
+     */
+    static boolean hasGunAnimation(Player player, String animationName) {
+        PoseAssets assets = assets(modelFor(player), PlayerHitboxLayer.outerSkin());
+        if (assets == null) {
+            return false;
+        }
+        JsonObject animations = assets.tac().getAsJsonObject("animations");
+        return animations != null && animations.has(animationName);
+    }
+
     static String modelFor(Player player) {
         long tick = player.level().getGameTime();
         ModelEntry cached = MODEL_CACHE.get(player);

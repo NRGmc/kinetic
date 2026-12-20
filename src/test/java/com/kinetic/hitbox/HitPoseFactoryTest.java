@@ -29,6 +29,65 @@ class HitPoseFactoryTest {
     }
 
     @Test
+    void everyBundledTaczGunTypeBuildsForBothSkinLayers() {
+        // 1.2.0-hotfix 自带枪包实际使用这些 type；未知 type 曾让 rigFor 返回 null，
+        // TaCZ 因而不是“模型未命中”，而是整组形状不可用并保留原版 AABB。
+        assertEquals("pistol", TaczGunPoseProvider.animationType("PISTOL"));
+        assertEquals("rpg", TaczGunPoseProvider.animationType("RPG"));
+        assertEquals("rifle", TaczGunPoseProvider.animationType("unknown"));
+        assertEquals("rifle", TaczGunPoseProvider.animationType(null));
+        for (String type : new String[]{"rifle", "pistol", "rpg", "smg", "shotgun",
+                "sniper", "dmr", "mg"}) {
+            String expected = switch (type) {
+                case "pistol" -> "pistol";
+                case "rpg" -> "rpg";
+                default -> "rifle";
+            };
+            assertEquals(expected, TaczGunPoseProvider.animationType(type),
+                    "server animation class must match the client for " + type);
+            for (String model : new String[]{STEVE, "misc/1_alex"}) {
+                for (boolean outer : new boolean[]{false, true}) {
+                    for (String prefix : new String[]{"tac:hold:", "tac:aim:", "tac:run:",
+                            "tac:climb:", "tac:climbing:"}) {
+                        boolean prone = prefix.startsWith("tac:climb");
+                        HitRig rig = HitPoseFactory.build(sample(model,
+                                prone ? ProjectilePlayerHitQuery.SupportedPose.PRONE
+                                        : ProjectilePlayerHitQuery.SupportedPose.STANDING,
+                                prefix + TaczGunPoseProvider.animationType(type),
+                                0.37, 25, -10, true), outer);
+                        assertNotNull(rig, model + " type=" + type + " outer=" + outer
+                                + " animation=" + prefix + type);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    void perGunCustomAnimationsBuildForBothSkinLayers() {
+        // 客户端 ConditionTAC 可对具体 gun id 选中 tac:*$gunId（如内置 minigun），
+        // 服务端命中姿态必须能用同一份内置动画求值，不能因为名字含 $ 就回退 AABB。
+        for (String model : new String[]{STEVE, "misc/1_alex"}) {
+            for (boolean outer : new boolean[]{false, true}) {
+                for (String id : new String[]{"tacz:minigun", "superbwarfare:minigun",
+                        "superbwarfare:m_2_hb"}) {
+                    for (String prefix : new String[]{"tac:hold", "tac:aim", "tac:run",
+                            "tac:climb", "tac:climbing"}) {
+                        String animation = prefix + "$" + id;
+                        boolean prone = prefix.equals("tac:climb")
+                                || prefix.equals("tac:climbing");
+                        HitRig rig = HitPoseFactory.build(sample(model,
+                                prone ? ProjectilePlayerHitQuery.SupportedPose.PRONE
+                                        : ProjectilePlayerHitQuery.SupportedPose.STANDING,
+                                animation, 0.37, 25, -10, true), outer);
+                        assertNotNull(rig, model + " outer=" + outer + " animation=" + animation);
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
     void standingHeadTurnMovesTheActualHeadHitRegion() {
         HitRig straight = HitPoseFactory.build(sample(STEVE, ProjectilePlayerHitQuery.SupportedPose.STANDING,
                 "tac:hold:rifle", 0, 0, 0, false));

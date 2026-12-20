@@ -33,4 +33,4 @@ TaCZ 不使用 `ProjectileUtil`，而是有自己的 `EntityUtil.getHitResult` �
 
 ## 验收证据
 
-服务端 `ServerSelfTest.edgeGapChecks` 覆盖实体箱内但模型外的缝隙、`inflate`、正中命中、不同朝向、头顶超出物理 AABB、最近候选和姿态回退。`proneChecks` 断言卧姿头端命中 `HEAD`、脚端命中 `BODY`，并独立确认目标确实进入候选集且射线不与物理 AABB 相交。`crowdScenarioCheck` 在 64 个目标、8 条射线下测量实际 `ProjectileUtil` 调用路径。`HitPoseFactoryTest` 覆盖站姿/卧姿、头部转动、胸段侧弯、四向身体朝向、步态相位、旧顶/手臂/卧姿腿夹具、未知模型拒绝以及内层/外层皮肤边界切换；当前专用服务器自检为 `TOTAL=116 FAIL=0`，其中包含这些通用路径以及 TaCZ 专项段。几何和变换细节见[玩家受击箱实验计划](../../future/hit-shape.md)，当前运行结果见[支持状态](../../status/support-and-verification.md)。
+服务端 `ServerSelfTest.edgeGapChecks` 覆盖实体箱内但模型外的缝隙、`inflate`、正中命中、不同朝向、头顶超出物理 AABB、最近候选和姿态回退。`proneChecks` 断言卧姿头端命中 `HEAD`、脚端命中 `BODY`，并独立确认目标确实进入候选集且射线不与物理 AABB 相交。`crowdScenarioCheck` 在 64 个目标、8 条射线下测量实际 `ProjectileUtil` 调用路径。`HitPoseFactoryTest` 覆盖站姿/卧姿、头部转动、胸段侧弯、四向身体朝向、步态相位、旧顶/手臂/卧姿腿夹具、未知模型拒绝、内层/外层皮肤边界切换以及 TaCZ 枪型归一/按枪 id 覆盖动画；当前专用服务器自检为 `TOTAL=404 FAIL=0`，其中包含这些通用路径以及 TaCZ 专项段。几何和变换细节见[玩家受击箱实验计划](../../future/hit-shape.md)，当前运行结果见[支持状态](../../status/support-and-verification.md)。
