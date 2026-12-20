@@ -21,7 +21,7 @@ TaCZ 不使用 `ProjectileUtil`，而是有自己的 `EntityUtil.getHitResult` �
   → 其他候选按原调用方逻辑统一取最近
 ```
 
-支持姿态为站立（高度约 1.8、`Pose.STANDING`、非骑乘/游泳/鞘翅），以及服务端 `Pose.SWIMMING`、非真实游泳且非鞘翅飞行时识别出的卧姿；潜行 `CROUCHING` 及其他姿态不支持。支持模型为内置 `misc/2_steve` 与 `misc/1_alex`，模型 ID 来自玩家模型能力与服务器模型目录；其他模型直接判为不支持，不套用中性 Steve。姿态与枪械叠加由 `HitPoseFactory` 从内置 `main.animation.json` / `tac.animation.json` 服务端求值：站立按移动与疾跑选 `idle` / `walk` / `run`，卧姿用 `climbing`（其 Root 已包含放平变换，不再额外套 `ProneTransform`），并叠加持枪/瞄准/疾跑/卧姿枪械动画；头部转动和俯仰作用于主模型与叠加动画。朝向依据服务端 `yBodyRot`，转换使用渲染约定 `180 - yBodyRot`。`HitPoseFactory` 按玩家、样本 tick 与姿态签名缓存几何；几何资源求值失败时，通用入口退回旧静态 `2_steve` 形状；旧静态回退路径才使用 `ProneTransform`，未知模型不会回退。玩家受击箱默认只取内层皮肤基础立方体；服务端配置 `PlayerHitboxOuterSkin=true` 后改为包含 Hat / Jacket / 袖子 / 裤腿以及 `UpBody` 外套副本的外层边界。两种层各自缓存烘焙模板，切换会使动画形状缓存和旧静态回退缓存按层重建；手部的 `inflate` 不是外层叠加层，仍属于内层。
+支持姿态为站立（高度约 1.8、`Pose.STANDING`、非骑乘/游泳/鞘翅），以及服务端 `Pose.SWIMMING`、非真实游泳且非鞘翅飞行时识别出的卧姿；潜行 `CROUCHING` 及其他姿态不支持。支持模型为内置 `misc/2_steve` 与 `misc/1_alex`，模型 ID 来自玩家模型能力与服务器模型目录；其他模型直接判为不支持，不套用中性 Steve。姿态与枪械叠加由 `HitPoseFactory` 从内置 `main.animation.json` / `tac.animation.json` 服务端求值：站立按移动与疾跑选 `idle` / `walk` / `run`，卧姿用 `climbing`（其 Root 已包含放平变换，不再额外套 `ProneTransform`），并叠加持枪/瞄准/疾跑/卧姿枪械动画；头部转动和俯仰作用于主模型与叠加动画。朝向依据服务端 `yBodyRot`，转换使用渲染约定 `180 - yBodyRot`。`HitPoseFactory` 按玩家、样本 tick 与姿态签名缓存几何；几何资源求值失败时，通用入口退回旧静态 `2_steve` 形状；旧静态回退路径才使用 `ProneTransform`，未知模型不会回退。玩家受击箱默认只取内层皮肤基础立方体；服务端配置 `PlayerHitboxOuterSkin=true` 后在内层基础上并入 Hat / Jacket / 袖子 / 裤腿以及 `UpBody` 外套副本，作为尺寸扩展。内层盒始终保留，内层命中仍有效，不是只允许命中外层。两种层各自缓存烘焙模板，切换会使动画形状缓存和旧静态回退缓存按层重建；手部的 `inflate` 不是外层叠加层，仍属于内层。
 
 玩家物理 AABB 不再作为逐骨骼形状的窄相粗筛。站姿模型头顶及匍匐模型头脚都可能超出该 AABB；直接用它提前拒绝会把可见模型上的射线丢掉。形状自身的局部 bounds 已在 `HitRig.raycastSegment` 内先筛射线，再进入逐盒求交，因此远离形状的候选不必逐盒测试。`inflate` 仍传给形状求交，`HitRig` 按每个盒的半尺寸扩张，并沿用开区间入射点语义。
 

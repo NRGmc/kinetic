@@ -46,7 +46,7 @@
 
 - **仅服务端状态**：形状是服务端按内置资产和玩家状态求值的近似动画几何，不是客户端 GPU 骨骼回读；客户端上传的骨骼矩阵或 hitbox 从不作为权威输入。真实客户端中每个枪械数据包/动画的视觉对应关系尚未实机逐帧验收。
 - **支持范围**：玩家目标且模型为内置 `2_steve`/`1_alex`、姿态为站姿（含头部转动、行走、疾跑、持枪叠加）或卧姿（`Pose.SWIMMING`、非游泳且非鞘翅飞行）。潜行、骑乘、游泳、鞘翅、其他姿态、非内置玩家模型和未知枪械动画类型沿用 TaCZ 原 AABB；这些姿态没有 KINETIC 形状保证。
-- **皮肤层配置**：`serverconfig` 的 `PlayerHitboxOuterSkin`（默认 `false`）选择内层皮肤边界；设为 `true` 时包含 Hat、Jacket、袖子、裤腿和 `UpBody` 外套副本。两种层分别缓存并随配置切换重建，手部的 `inflate` 不视为外层叠加层。
+- **皮肤层配置**：`serverconfig` 的 `PlayerHitboxOuterSkin`（默认 `false`）选择内层皮肤形状；设为 `true` 时在内层基础上并入 Hat、Jacket、袖子、裤腿和 `UpBody` 外套副本，作为尺寸扩展（内层盒始终保留，内层命中仍有效，不要求先命中外层）。两种层分别缓存并随配置切换重建，手部的 `inflate` 不视为外层叠加层。
 - **单目标非玩家后继**：若 TaCZ 单目标原命中是玩家、模型复核未命中且没有其他玩家模型命中，本层返回 `null`，不会继续扫描同一 tick 后方的非玩家 AABB 目标；多目标路径不受此限制。
 - **候选余量**：为补回延迟期间移出 TaCZ 原粗筛的玩家，候选盒比 TaCZ 的 `inflate(1.0)` 多一个有界历史余量；非玩家目标仍使用 TaCZ 原 AABB，不因该余量获得模型形状。候选超过 `96` 个或余量超上限时保持保守回退。
 - **过滤器差异**：`AmmoConfig` 的伤害忽略和友伤配置按 TaCZ `EntityUtil` 当前字节码镜像；`TaczHitResolver` 对所有候选统一使用同载具排除，未逐一复刻 TaCZ 单/多目标在载具分支上的细微差异。
@@ -61,7 +61,7 @@
 - 四个运行期反射断言：`TaczBulletSpawnMixin`、`TaczHitboxHistoryMixin`、`TaczEntityUtilMixin` 的 handler 已合并到目标类，且枪械动画提供者已注册。
 - 真实 TaCZ 子弹构造器：取已加载枪械索引（自检中为 `tacz:qr_24`），设置 `xOld=0.5`、当前位置 `x=1.0`，调用 `ModernKineticGunScriptAPI` 使用的公开 9 参构造器；断言实体位置与私有 `startPos` 都是当前眼位 `(1.0, 101.62, 0.5)`，而不是 TaCZ 原半 tick 位置 `0.75`。
 - 单目标/多目标静止缝隙否决、中心命中、候选补充、稳定排序、旁观者排除。
-- 服务端配置 `PlayerHitboxOuterSkin`：`false` 时 35 盒、`true` 时 46 盒（2_steve 站姿），外层帽子顶部从 2.0 抬到 2.03125；带内层落空/外层命中的动画射线，切回内层后缓存刷新。
+- 服务端配置 `PlayerHitboxOuterSkin`：`false` 时 35 盒、`true` 时 46 盒（2_steve 站姿，外层盒包含全部内层盒），外层帽子顶部从 2.0 抬到 2.03125；内层中心射线在两种模式都命中，帽子带仅外层命中，切回内层后缓存刷新。
 - 真实位置差构造的 ping=1 历史样本：三帧移动样本与 TaCZ `getVelocity`/`getBoundingBox` 一致，四个水平方向都能在历史样本位置补命中；不使用 `setDeltaMovement` 伪造速度。
 - 卧姿腿超出 AABB 的补命中、卧姿头端/脚端 `HEAD`/`BODY` 分区。
 
@@ -89,6 +89,25 @@
 - [卧姿胸段侧弯/爬行六帧](../../status/figures/tacz-hit-prone.png)
 
 这些图是离线几何核对，不替代真实客户端画面、伤害结算或 GPU 视觉验收；图中盒与模型直接来自同一个 `HitRig` 求值，因此可以看到模型的肢体与头部盒同步移动。
+
+### 真实玩家皮肤离线审查
+
+`analysis/hitbox/tacz_textured_hitbox_render.py` 用同一套内置主/枪械动画和 `PerBoneBoxes` 形状规则，在用户提供的 64×64 真实皮肤（标准 4px 手臂、内层皮肤 + 外层叠加层）上离线渲染内置 `2_steve`。图例与灰模图一致：贴图模型=真实皮肤，橙色粗线=HEAD 受击盒，青色细线=BODY 受击盒；只画当前朝前可见盒的边。默认内层图可以同时看到可见的外套/头发叠在受击盒之外，这是默认内层边界的预期结果；对照图左列隐藏外层，仅用于单独核对内层皮肤与内层盒是否贴合。
+
+- [真实皮肤四视图（无受击盒）](../../status/figures/tacz-skin-model.png)
+- [六个常见动作的默认内层多帧图](../../status/figures/tacz-skin-actions.png)
+- [真实皮肤内层/外层对照](../../status/figures/tacz-skin-layers.png)
+- [真实皮肤行走 GIF](../../status/figures/tacz-skin-walk.gif)、[疾跑](../../status/figures/tacz-skin-run.gif)、[站立转头](../../status/figures/tacz-skin-stand-turn.gif)、[卧姿胸段侧弯](../../status/figures/tacz-skin-prone-bend.gif)、[卧姿爬行](../../status/figures/tacz-skin-prone-crawl.gif)、[四向行走](../../status/figures/tacz-skin-four-directions.gif)
+
+审查工具首轮曾把盒边误用骨骼局部坐标绘制，盒体因而保持直立；最终图使用姿态后的世界角点，和生产 `HitPoseFactory` 的盒体求值一致。外层配置仍是向内层并入叠加层、扩大可命中体积，内层命中继续有效。
+
+复现（需要 64×64、标准 4px 手臂的皮肤 PNG；用户提供的样本未纳入仓库）：
+
+```bash
+python3 analysis/hitbox/tacz_textured_hitbox_render.py --skin /path/to/skin.png --size 512
+python3 analysis/hitbox/tacz_textured_hitbox_render.py --skin /path/to/skin.png --size 384 --gif-frames
+python3 analysis/hitbox/make_tacz_skin_gifs.py --skin /path/to/skin.png
+```
 
 ## 版本边界
 

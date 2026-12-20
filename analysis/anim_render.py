@@ -213,7 +213,7 @@ _TOKEN = re.compile(r"""
     \s*(?:
       (?P<num>\d+\.\d*|\.\d+|\d+)
     | (?P<ident>[A-Za-z_][A-Za-z_0-9.]*)
-    | (?P<op>==|!=|<=|>=|&&|\|\||[-+*/%()?:<>!])
+    | (?P<op>==|!=|<=|>=|&&|\|\||[-+*/%(),?:<>!])
     )""", re.X)
 
 
@@ -232,6 +232,33 @@ def _tokenize(expr: str):
         else:
             tokens.append(("op", m.group("op")))
     return tokens
+
+
+def _call_function(name: str, args):
+    """Molang 常用数学函数子集；cos/sin 的参数按 Molang 约定是角度。"""
+    if name == "math.min":
+        return min(args) if args else 0.0
+    if name == "math.max":
+        return max(args) if args else 0.0
+    if name == "math.abs":
+        return abs(args[0]) if args else 0.0
+    if name == "math.cos":
+        return math.cos(math.radians(args[0])) if args else 0.0
+    if name == "math.sin":
+        return math.sin(math.radians(args[0])) if args else 0.0
+    if name == "math.sqrt":
+        return math.sqrt(max(0.0, args[0])) if args else 0.0
+    if name == "math.pow":
+        return args[0] ** args[1] if len(args) >= 2 else 0.0
+    if name == "math.clamp":
+        return max(args[1], min(args[2], args[0])) if len(args) >= 3 else 0.0
+    if name == "math.floor":
+        return math.floor(args[0]) if args else 0.0
+    if name == "math.ceil":
+        return math.ceil(args[0]) if args else 0.0
+    if name == "math.round":
+        return round(args[0]) if args else 0.0
+    return 0.0
 
 
 def _eval_tokens(tokens):
@@ -258,18 +285,19 @@ def _eval_tokens(tokens):
         if k == "ident":
             eat()
             nxt = peek()
-            if nxt == ("op", "("):  # 函数调用：按 0 处理（如 math.random）
-                depth = 0
-                while pos[0] < len(tokens):
-                    kk, vv = tokens[pos[0]]
-                    pos[0] += 1
-                    if vv == "(":
-                        depth += 1
-                    elif vv == ")":
-                        depth -= 1
-                        if depth == 0:
-                            break
-                return 0.0
+            if nxt == ("op", "("):  # 支持常用 math.*，其余函数按 0 处理
+                eat("op", "(")
+                args = []
+                if peek() != ("op", ")"):
+                    while True:
+                        args.append(ternary())
+                        if peek() == ("op", ","):
+                            eat()
+                            continue
+                        break
+                if peek() == ("op", ")"):
+                    eat()
+                return _call_function(v, args)
             return float(_VARS.get(v, 0.0))
         if (k, v) == ("op", "("):
             eat()
@@ -658,10 +686,19 @@ def union_bounds(bounds_list):
     return center, max(hi[i] - lo[i] for i in range(3))
 
 
+def rotate_y_point(p, degrees):
+    """绕世界 Y 轴旋转点；与 ProjectilePlayerHitQuery.toLocal 的逆变换一致。"""
+    rad = math.radians(degrees)
+    c, s = math.cos(rad), math.sin(rad)
+    x, y, z = p
+    return (x * c + z * s, y, -x * s + z * c)
+
+
 def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=180.0, pitch=14.0,
                 zoom=1.0, bg=(24, 26, 30), show_ground=True, extra_boxes=(), texture=None,
-                bounds=None, extra_textured_quads=()):
-    """把模型在给定姿态下渲染成 (w,h,RGB bytes)。extra_boxes: [(matrix, size, color)] 附加盒体。
+                bounds=None, extra_textured_quads=(), extra_edges=(), world_rotate=0.0):
+    """把模型在给定姿态下渲染成 (w,h,RGB bytes)。extra_boxes: [(matrix, size, color)] 附加盒体；
+    extra_edges: [(a, b, rgb)] 世界空间的受击箱线框；world_rotate 绕 Y 轴旋转整副模型（身体朝向）。
 
     朝向约定（已由模型数据验证，勿凭直觉）：Head cube 的 north 面 UV 为 (8,8)（皮肤的脸部区域），
     Bedrock 的 north 是 -Z，因此**模型面朝 -Z**。相机 yaw 的取值含义：
@@ -681,9 +718,10 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
         color = bone_color(bone.name)
         for cube in bone.cubes:
             for face, pts, uvbase, uvsize in cube_faces(cube):
-                wp = [mat_apply(m, p) for p in pts]
+                wp = [rotate_y_point(mat_apply(m, p), world_rotate) for p in pts]
                 all_pts.extend(wp)
                 normal = mat_apply_dir(m, FACE_NORMALS[face])
+                normal = rotate_y_point(normal, world_rotate)
                 ln = math.sqrt(sum(c * c for c in normal)) or 1.0
                 normal = tuple(c / ln for c in normal)
                 uvs = None
@@ -698,24 +736,32 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
         ox, oy, oz, sx, sy, sz = box
         cube = {"origin": [ox, oy, oz], "size": [sx, sy, sz]}
         for face, pts, _ub, _us in cube_faces(cube):
-            wp = [mat_apply(matrix, p) for p in pts]
+            wp = [rotate_y_point(mat_apply(matrix, p), world_rotate) for p in pts]
             all_pts.extend(wp)
             normal = mat_apply_dir(matrix, FACE_NORMALS[face])
+            normal = rotate_y_point(normal, world_rotate)
             ln = math.sqrt(sum(c * c for c in normal)) or 1.0
             normal = tuple(c / ln for c in normal)
             tris.append((wp[0], wp[1], wp[2], color, normal, None, None))
             tris.append((wp[0], wp[2], wp[3], color, normal, None, None))
 
     for pts, uvs, normal, quad_tex in extra_textured_quads:
-        wp = list(pts)
+        wp = [rotate_y_point(p, world_rotate) for p in pts]
         all_pts.extend(wp)
-        n = normal
+        n = rotate_y_point(normal, world_rotate)
         ln = math.sqrt(sum(c * c for c in n)) or 1.0
         n = tuple(c / ln for c in n)
         tris.append((wp[0], wp[1], wp[2], (255, 255, 255), n,
                      (uvs[0], uvs[1], uvs[2]), quad_tex))
         tris.append((wp[0], wp[2], wp[3], (255, 255, 255), n,
                      (uvs[0], uvs[2], uvs[3]), quad_tex))
+
+    edge_segments = []
+    for a, b, rgb in extra_edges:
+        ra, rb = rotate_y_point(a, world_rotate), rotate_y_point(b, world_rotate)
+        edge_segments.append((ra, rb, rgb))
+        all_pts.append(ra)
+        all_pts.append(rb)
 
     if not all_pts:
         return bytes(size * size * 3), size, size
@@ -766,6 +812,12 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
 
     if show_ground:
         draw_ground(canvas, project, center, extent)
+
+    for a, b, rgb in edge_segments:
+        pa, pb = project(a), project(b)
+        if pa and pb:
+            # 线框贴着模型表面，给一点深度偏移，避免与同一位置的三角面互相遮挡。
+            line(canvas, pa, pb, rgb, thickness=1, z_bias=0.12)
 
     return downsample(canvas, ss)
 
@@ -840,14 +892,19 @@ def draw_ground(canvas, project, center, extent):
                 line(canvas, pa, pb, (52, 58, 66))
 
 
-def line(canvas, pa, pb, rgb):
+def line(canvas, pa, pb, rgb, thickness=0, z_bias=0.0):
     steps = int(max(abs(pb[0] - pa[0]), abs(pb[1] - pa[1]))) + 1
     for i in range(steps + 1):
         f = i / steps
         x = int(pa[0] + (pb[0] - pa[0]) * f)
         y = int(pa[1] + (pb[1] - pa[1]) * f)
-        z = pa[2] + (pb[2] - pa[2]) * f
-        canvas.px(x, y, rgb, z)
+        z = pa[2] + (pb[2] - pa[2]) * f - z_bias
+        if thickness <= 0:
+            canvas.px(x, y, rgb, z)
+            continue
+        for oy in range(-thickness, thickness + 1):
+            for ox in range(-thickness, thickness + 1):
+                canvas.px(x + ox, y + oy, rgb, z)
 
 
 def downsample(canvas, ss):

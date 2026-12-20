@@ -133,6 +133,8 @@ class HitPoseFactoryTest {
             assertTrue(outerNames.contains("Hat"), model + " outer must include Hat");
             assertTrue(outerNames.contains("Jacket"), model + " outer must include Jacket");
             assertTrue(outerNames.contains("RightSleeve"), model + " outer must include sleeves");
+            assertTrue(outerNames.containsAll(innerNames),
+                    model + " outer must be an additive extension containing every inner box");
 
             double innerTop = maxTop(inner, true);
             double outerTop = maxTop(outer, true);
@@ -146,6 +148,13 @@ class HitPoseFactoryTest {
             assertTrue(outer.raycastSegment(centre[0], probeY, centre[2] - 4.0,
                     centre[0], probeY, centre[2], 0.0),
                     model + " outer boundary must hit the hat-only band");
+            // 外层模式是“内层 + 外层”的并集扩展，只增大可命中体积，不把命中限制到外层。
+            assertTrue(inner.raycastSegment(centre[0], centre[1], centre[2] - 4.0,
+                    centre[0], centre[1], centre[2], 0.0),
+                    model + " inner center must remain hittable");
+            assertTrue(outer.raycastSegment(centre[0], centre[1], centre[2] - 4.0,
+                    centre[0], centre[1], centre[2], 0.0),
+                    model + " inner center must also remain hittable when outer is enabled");
         }
     }
 

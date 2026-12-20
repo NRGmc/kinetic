@@ -48,8 +48,9 @@ public class ServerConfig {
         builder.comment("Whether or not players are allowed to switch models");
         CAN_SWITCH_MODEL = builder.define("CanSwitchModel", true);
 
-        builder.comment("Use the outer skin layer (hat, jacket, sleeves, pants) as the player projectile hit shape boundary.");
-        builder.comment("false (default): inner skin / base body only. true: include the outer overlay cubes.");
+        builder.comment("Extend the player projectile hit shape from the inner skin to include the outer skin layer.");
+        builder.comment("false (default): inner skin / base body only. true: inner skin plus outer overlay cubes");
+        builder.comment("(hat, jacket, sleeves, pants); inner hits remain valid, this is not outer-only gating.");
         PLAYER_HITBOX_OUTER_SKIN = builder.define("PlayerHitboxOuterSkin", false);
 
         builder.comment("Relative model paths that are not displayed on the client model selection screen");

@@ -205,7 +205,8 @@ public final class PerBoneBoxes {
     }
 
     /**
-     * 每立方体一个盒，可选择只烘焙内层皮肤（{@code includeOuterLayer=false}）或包含外层叠加层。
+     * 每立方体一个盒；{@code includeOuterLayer=false} 只烘焙内层皮肤，
+     * {@code true} 在内层基础上并入外层叠加层（不是替换：内层盒始终保留，命中不要求先命中外层）。
      *
      * <p>外层叠加层取自内置玩家模型的 Hat / Jacket / *Sleeve / *Pants 骨骼，以及同一骨骼内
      * 与未膨胀基础立方体重合的膨胀副本（2_steve 的 UpBody 外套）。手部虽然也有 inflate，
