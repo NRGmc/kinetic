@@ -45,6 +45,21 @@ public final class Palette {
             assigned.put(key, white);
             return white;
         }
+        if ("model".equals(key)) {
+            Color model = new Color(0x9a, 0xa8, 0xba);
+            assigned.put(key, model);
+            return model;
+        }
+        if ("HEAD".equals(key)) {
+            Color head = new Color(0xff, 0x9a, 0x3d);
+            assigned.put(key, head);
+            return head;
+        }
+        if ("BODY".equals(key)) {
+            Color body = new Color(0x4f, 0xc8, 0xff);
+            assigned.put(key, body);
+            return body;
+        }
         cursor += GOLDEN;
         cursor -= Math.floor(cursor);
         // 饱和度与明度夹在中间区段：太浅在白底看不见，太深在暗底发黑。

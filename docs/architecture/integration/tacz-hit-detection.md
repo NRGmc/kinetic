@@ -65,6 +65,28 @@
 
 单元测试覆盖 `HitPoseFactoryTest`（站姿/卧姿、头部转动、胸段侧弯、四向身体朝向、步态相位、旧顶/手臂/卧姿腿夹具、未知模型拒绝）和 `TaczBulletSpawnTest`（移动与左右平移起点）。无 TaCZ 的同一服务器自检为 `TOTAL=74 FAIL=0`，日志确认跳过 TaCZ 断言且无类加载错误，验证可选依赖隔离。这些是可重复的离线/专用服务器结果，不是真实客户端开枪、伤害结算或 GPU 视觉验收；没有启动 Minecraft 客户端。
 
+## 多帧动画受击箱审查图
+
+以下图由 `TaczHitPoseFigure` / `TaczHitPoseGifFrames` 直接调用生产 `HitPoseFactory.build` 离线渲染，不读取客户端骨骼；每帧取同一个服务端动画样本。图例：**灰色实体面=模型网格；橙色粗线=HEAD 受击盒；青色细线=BODY 受击盒；浅灰参考框=只用于锁定取景的固定边界，不是受击箱**。每帧底部印有相位、可见盒数量、盒总数和 HEAD/BODY 数量。
+
+完整循环 GIF：
+
+- [行走持枪（20 帧，1.0s 循环）](../../status/figures/tacz-hit-walk.gif)
+- [疾跑持枪（16 帧，约 0.64s 循环）](../../status/figures/tacz-hit-run.gif)
+- [四向行走持枪（40 帧，yaw 0/90/180/270）](../../status/figures/tacz-hit-four-directions.gif)
+- [站立持枪转头（40 帧，2.0s 左右转头）](../../status/figures/tacz-hit-stand-turn.gif)
+- [卧姿胸段侧弯（40 帧，2.0s 左右侧弯）](../../status/figures/tacz-hit-prone-bend.gif)
+- [卧姿爬行持枪（20 帧，1.0s 循环）](../../status/figures/tacz-hit-prone-crawl.gif)
+
+多帧静态对照：
+
+- [行走/疾跑持枪六帧](../../status/figures/tacz-hit-locomotion.png)
+- [四向行走持枪两相位](../../status/figures/tacz-hit-four-directions.png)
+- [站立持枪/瞄准转头三视角](../../status/figures/tacz-hit-standing.png)
+- [卧姿胸段侧弯/爬行六帧](../../status/figures/tacz-hit-prone.png)
+
+这些图是离线几何核对，不替代真实客户端画面、伤害结算或 GPU 视觉验收；图中盒与模型直接来自同一个 `HitRig` 求值，因此可以看到模型的肢体与头部盒同步移动。
+
 ## 版本边界
 
 TaCZ 内部类与注入点随版本变化。后续若扩大适配范围，必须针对构建实际固定的 `1.2.0-hotfix` 构件核对构造器、候选收集、历史样本、命中点、headshot 与伤害循环，并在缺少 TaCZ 时验证 Mixin 不加载和回退；只通过另一 TaCZ 版本的编译或离线检查不能证明兼容。构建把 TaCZ 作为可选依赖，不打包其类；Zarith/Jolt 由 Ragdollified 侧另行提供，与 TaCZ 命中链独立。
