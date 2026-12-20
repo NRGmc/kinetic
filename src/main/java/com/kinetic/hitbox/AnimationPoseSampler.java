@@ -33,11 +33,12 @@ final class AnimationPoseSampler {
     /** 混合进度（{@code kinetic.prone_roll} 之类）。 */
     private double progress = 1.0;
     /**
-     * 头部朝向。求值器支持它（{@code kinetic.head_yaw} / {@code head_pitch}），但包络**暂不使用**：
-     * 烘进包络会把匍匐体积推到 17 倍，正确修法是运行期第三旋转。见计划里的已知缺口条目。
+     * 头部朝向与潜行状态。运行期由服务端样本提供，表达式会求值到当前骨骼旋转；
+     * 不再把固定头部朝向烘进静态包围盒。
      */
     private double headYaw;
     private double headPitch;
+    private boolean sneaking;
 
     AnimationPoseSampler(JsonObject animationFile) {
         this.animations = animationFile;
@@ -45,6 +46,13 @@ final class AnimationPoseSampler {
 
     void progress(double value) {
         this.progress = value;
+    }
+
+    /** 运行期由服务端 yHeadRot-yBodyRot、XRot 与潜行状态给出。 */
+    void head(double yaw, double pitch, boolean isSneaking) {
+        this.headYaw = yaw;
+        this.headPitch = pitch;
+        this.sneaking = isSneaking;
     }
 
     boolean has(String animation) {
@@ -193,7 +201,7 @@ final class AnimationPoseSampler {
         }
         AnimationPoseSampler source = upstream == null ? this : upstream;
         try {
-            double value = new PoseExpression(text, source::pose, progress, headYaw, headPitch)
+            double value = new PoseExpression(text, source::pose, progress, headYaw, headPitch, sneaking)
                     .evaluate();
             if (!Double.isFinite(value)) {
                 // `1/0`、`0/0` 语法合法但结果是 Inf/NaN：必须当作"求不出来"，

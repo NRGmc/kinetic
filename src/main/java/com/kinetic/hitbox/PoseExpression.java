@@ -11,8 +11,9 @@ import java.util.Map;
  * 前两种会静默变成 0——结果是"匍匐基形"里根本没有侧滚，形状与画面对不上，而所有测试仍然全绿。
  *
  * <p>支持：数值、四则运算、括号、{@code kinetic.bone_rot('X').a}、{@code kinetic.prone_roll}、
- * {@code kinetic.head_yaw}/{@code head_pitch}（恒为 0，头部朝向不属于身体轮廓）、
- * {@code math.pow}/{@code math.min}/{@code math.max}（{@code math.pi} 未实现，遇到会按未知函数报错）。
+ * {@code kinetic.head_yaw}/{@code head_pitch} 与对应 query.head_*（由服务端旋转求值）、
+ * 比较、布尔非、三元表达式、{@code math.pow}/{@code math.min}/{@code math.max}/{@code math.abs}
+ * （其它函数遇到会按未知函数报错）。
  */
 final class PoseExpression {
 
@@ -26,24 +27,67 @@ final class PoseExpression {
     private final double progress;
     private final double headYaw;
     private final double headPitch;
+    private final boolean sneaking;
     private int at;
 
-    PoseExpression(String text, BoneLookup bones, double progress, double headYaw, double headPitch) {
+    PoseExpression(String text, BoneLookup bones, double progress, double headYaw, double headPitch,
+                   boolean sneaking) {
         this.text = text;
         this.bones = bones;
         this.progress = progress;
         this.headYaw = headYaw;
         this.headPitch = headPitch;
+        this.sneaking = sneaking;
     }
 
     /** 求值；任何不认识的写法都抛 {@link IllegalArgumentException}。 */
     double evaluate() {
-        double value = sum();
+        double value = conditional();
         skip();
         if (at != text.length()) {
             throw new IllegalArgumentException("trailing input at " + at + ": " + text);
         }
         return value;
+    }
+
+    /** 比较与 TaCZ 资源里使用的 condition ? a : b。布尔值用 0/1 表示。 */
+    private double conditional() {
+        double condition = comparison();
+        if (!eat('?')) {
+            return condition;
+        }
+        double whenTrue = conditional();
+        if (!eat(':')) {
+            throw new IllegalArgumentException("missing : in " + text);
+        }
+        double whenFalse = conditional();
+        return condition != 0.0 ? whenTrue : whenFalse;
+    }
+
+    private double comparison() {
+        double left = sum();
+        if (eatWord(">=")) {
+            return left >= sum() ? 1.0 : 0.0;
+        }
+        if (eatWord("<=")) {
+            return left <= sum() ? 1.0 : 0.0;
+        }
+        if (eat('>')) {
+            return left > sum() ? 1.0 : 0.0;
+        }
+        if (eat('<')) {
+            return left < sum() ? 1.0 : 0.0;
+        }
+        return left;
+    }
+
+    private boolean eatWord(String word) {
+        skip();
+        if (text.startsWith(word, at)) {
+            at += word.length();
+            return true;
+        }
+        return false;
     }
 
     private double sum() {
@@ -79,13 +123,16 @@ final class PoseExpression {
         if (eat('-')) {
             return -unary();
         }
+        if (eat('!')) {
+            return unary() == 0.0 ? 1.0 : 0.0;
+        }
         return atom();
     }
 
     private double atom() {
         skip();
         if (eat('(')) {
-            double value = sum();
+            double value = conditional();
             if (!eat(')')) {
                 throw new IllegalArgumentException("missing ) in " + text);
             }
@@ -109,6 +156,12 @@ final class PoseExpression {
                 throw new IllegalArgumentException("missing ( after math." + fn);
             }
             double a = sum();
+            if (fn.equals("abs")) {
+                if (!eat(')')) {
+                    throw new IllegalArgumentException("missing ) in math.abs");
+                }
+                return Math.abs(a);
+            }
             if (!eat(',')) {
                 throw new IllegalArgumentException("missing , in math." + fn);
             }
@@ -158,6 +211,18 @@ final class PoseExpression {
                 case "head_yaw" -> headYaw;
                 case "head_pitch" -> headPitch;
                 default -> throw new IllegalArgumentException("kinetic." + member);
+            };
+        }
+        if (name.equals("query")) {
+            if (!eat('.')) {
+                throw new IllegalArgumentException("query. expected");
+            }
+            String member = ident();
+            return switch (member) {
+                case "head_x_rotation" -> headYaw;
+                case "head_y_rotation" -> headPitch;
+                case "is_sneaking" -> sneaking ? 1.0 : 0.0;
+                default -> throw new IllegalArgumentException("query." + member);
             };
         }
         throw new IllegalArgumentException("unknown identifier " + name);

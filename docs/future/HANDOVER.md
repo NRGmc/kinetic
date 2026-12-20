@@ -275,7 +275,7 @@ Remove-Item Env:KINETIC_SELFTEST_EXIT
 带 TaCZ 与 LR `0.4.4` 的组合自检需先准备 LR 本地 Maven 构件，再运行：
 
 ```pwsh
-$env:KINETIC_LR_TEST_MAVEN = "D:\path\to\local-maven"
+$env:KINETIC_LR_TEST_MAVEN = Join-Path $env:TEMP "local-maven"
 $env:KINETIC_SELFTEST = "1"
 $env:KINETIC_SELFTEST_EXIT = "1"
 .\gradlew.bat runServer --offline -I gradle/dev/local-repo-init.gradle -I gradle/dev/tacz-only.gradle -I gradle/dev/lr-test.gradle --no-build-cache
@@ -430,15 +430,16 @@ LR `0.4.4` 测试 JAR 与 Maven 元数据仅用于开发自检，未加入仓库
 
 ### 17.7 LR（LesRaisins Tactical 0.4.4）本轮首次真跑
 
-以前 LR 断言一直是"未安装，跳过"。本轮把 `~/111/servermods/[TaCZ：绿葡萄战术装备] lrtactical-forge-1.20.1-0.4.4.jar`
+以前 LR 断言一直是"未安装，跳过"。本轮把 本地服务器的 `servermods/[TaCZ：绿葡萄战术装备] lrtactical-forge-1.20.1-0.4.4.jar`
 装进临时 maven 仓库后跑通：
 
 ```bash
-mkdir -p /tmp/lrmaven/test/local/lrtactical/0.4.4
+LR_MAVEN="$(mktemp -d)/lrmaven"
+mkdir -p "$LR_MAVEN/test/local/lrtactical/0.4.4"
 cp "[TaCZ：绿葡萄战术装备] lrtactical-forge-1.20.1-0.4.4.jar" \
-   /tmp/lrmaven/test/local/lrtactical/0.4.4/lrtactical-0.4.4.jar
+   "$LR_MAVEN/test/local/lrtactical/0.4.4/lrtactical-0.4.4.jar"
 # 同目录写一个最小 pom（groupId=test.local, artifactId=lrtactical, version=0.4.4）
-KINETIC_LR_TEST_MAVEN=/tmp/lrmaven ./gradlew runServer -PkineticTacz \
+KINETIC_LR_TEST_MAVEN="$LR_MAVEN" ./gradlew runServer -PkineticTacz \
   -I gradle/dev/local-repo-init.gradle -I gradle/dev/tacz-only.gradle -I gradle/dev/lr-test.gradle
 ```
 

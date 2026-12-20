@@ -1,5 +1,6 @@
 package com.kinetic.hitbox;
 
+import com.kinetic.model.catalog.builtin.BuiltinModelIndex;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
@@ -94,6 +95,9 @@ public final class ProjectilePlayerHitQuery {
 
     /** Classifies the player's server-visible pose against the baked hit shapes. */
     public static SupportedPose supportedPose(Player player) {
+        if (!BuiltinModelIndex.isBuiltinPlayerModel(HitPoseFactory.modelFor(player))) {
+            return SupportedPose.UNSUPPORTED;
+        }
         if (player.getPose() == Pose.SWIMMING
                 && !player.isSwimming()
                 && !player.isFallFlying()) {
@@ -120,28 +124,57 @@ public final class ProjectilePlayerHitQuery {
         }
         boolean prone = pose == SupportedPose.PRONE;
 
+        HitPoseSample sample = PlayerPoseHistory.live(player);
+        HitRig animated = HitPoseFactory.rigFor(player, sample);
+        if (animated != null) {
+            return raycastWithRig(animated, pose, sample.bodyYaw(), sample.position(),
+                    start, end, inflate, recordProbe, false);
+        }
+
+        // 旧静态形状只作资源求值失败时的回退；未知模型在 supportedPose 已被排除，不会套用 Steve。
         HitRig hitRig = cachedRig();
         if (hitRig == null || !hitRig.isBuilt()) {
             throw new IllegalStateException("Built-in projectile hit shape is unavailable");
         }
 
-        double playerX = player.getX();
-        double playerY = player.getY();
-        double playerZ = player.getZ();
-        double yaw = Math.toRadians(180.0 - player.yBodyRot);
+        return raycastWithRig(hitRig, pose, player.yBodyRot, player.position(), start, end,
+                inflate, recordProbe, prone);
+    }
+
+    /**
+     * 对 TaCZ 选中的历史样本求交。origin 包含与该样本对应的 TaCZ 位移补偿；
+     * 动画中的 prone Root 已经包含趴姿变换，不能再套一次 ProneTransform。
+     */
+    public static HitRig raycastSample(Player player, HitPoseSample sample, Vec3 origin,
+                                       Vec3 start, Vec3 end, double inflate, boolean recordProbe) {
+        if (sample.pose() == SupportedPose.UNSUPPORTED || !Double.isFinite(inflate)) {
+            return null;
+        }
+        HitRig animated = HitPoseFactory.rigFor(player, sample);
+        if (animated == null) {
+            return null;
+        }
+        return raycastWithRig(animated, sample.pose(), sample.bodyYaw(), origin,
+                start, end, inflate, recordProbe, false);
+    }
+
+    static HitRig raycastWithRig(HitRig hitRig, SupportedPose pose, float bodyYaw,
+                                         Vec3 origin, Vec3 start, Vec3 end, double inflate,
+                                         boolean recordProbe, boolean legacyProneTransform) {
+        double yaw = Math.toRadians(180.0 - bodyYaw);
         double cos = Math.cos(yaw);
         double sin = Math.sin(yaw);
         double[] startLocal = scratchStart();
         double[] endLocal = scratchEnd();
-        toLocal(start.x - playerX, start.y - playerY, start.z - playerZ,
-                prone, cos, sin, startLocal);
-        toLocal(end.x - playerX, end.y - playerY, end.z - playerZ,
-                prone, cos, sin, endLocal);
+        toLocal(start.x - origin.x, start.y - origin.y, start.z - origin.z,
+                legacyProneTransform, cos, sin, startLocal);
+        toLocal(end.x - origin.x, end.y - origin.y, end.z - origin.z,
+                legacyProneTransform, cos, sin, endLocal);
 
         boolean hit = hitRig.raycastSegment(startLocal[0], startLocal[1], startLocal[2],
                 endLocal[0], endLocal[1], endLocal[2], inflate);
         if (recordProbe) {
-            HitShapeProbe.lastProne = prone;
+            HitShapeProbe.lastProne = pose == SupportedPose.PRONE;
             double[] lastLocal = HitShapeProbe.lastLocal;
             lastLocal[0] = startLocal[0];
             lastLocal[1] = startLocal[1];

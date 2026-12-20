@@ -1,69 +1,70 @@
 # TaCZ 玩家弹道命中链
 
-> 本页记录当前依赖版本中 TaCZ 的服务器命中链。它与通用 [ProjectileUtil 玩家命中形状](projectile-hit-detection.md)是不同入口。`TaczEntityUtilMixin` 已在 TaCZ `1.2.0-hotfix` 测试运行中应用，窄相自检通过；真实开枪、历史延迟补偿和端到端伤害仍未验收。后续边界见[玩家受击箱实验计划](../../future/hit-shape.md)。
+> 本页记录当前依赖版本中 TaCZ 的服务器命中链，以及 KINETIC 在服务端姿态、候选和子弹起点上的接入。TaCZ 使用独立的 `EntityUtil` / `HitboxHelper`，不经过通用 [ProjectileUtil 玩家命中形状](projectile-hit-detection.md)。产品边界见 [BC.tacz-player-bullet-model-hitbox](../../product-decisions/decisions/visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox)。
 
-## 当前 TaCZ 调用链
+## 依赖版本
 
-构建固定使用官方发行 **1.2.0-hotfix**（Modrinth 版本 ID `4yAbMXbz`，Minecraft 1.20.1 Forge；对应 CurseForge 文件 `9623132`）。构建坐标为 `maven.modrinth:timeless-and-classics-zero:1.2.0-hotfix`（SHA-1 `32af2ec6ca6d30678e29fa8e632c35123a2971ac`）。本页的调用链已按该发行构件的字节码和 Minecraft 1.20.1 的映射核验。
+构建固定使用官方发行 **1.2.0-hotfix**（Modrinth 版本 ID `4yAbMXbz`，Minecraft 1.20.1 Forge；对应 CurseForge 文件 `9623132`），构建坐标 `maven.modrinth:timeless-and-classics-zero:1.2.0-hotfix`（SHA-1 `32af2ec6ca6d30678e29fa8e632c35123a2971ac`）。`EntityKineticBullet`、`EntityUtil`、`HitboxHelper` 和 `TacHitResult` 是 TaCZ 内部实现，不是稳定 API；适配结论只对这个构件负责。
 
-`EntityKineticBullet.onBulletTick()` 先用方块检测裁剪本 tick 的子弹线段，再根据穿透和爆炸标记选择单目标或多目标查询。两条查询均以子弹当前 AABB `expandTowards(deltaMovement).inflate(1.0)` 收集候选。此处的速度对应未裁剪的扫掠区域，候选仍按目标当前的物理 AABB 收集。两条路径各自完成射手、载具关系和存活判定，通过 `EntityUtil.getHitResult()` 得到交点。单目标路径保留最近者，多目标路径交由子弹按命中距离处理穿透。`TacHitResult` 将实体、交点和 headshot 布尔值交给伤害流程。爆炸弹的直击使用同一单目标查询，爆炸范围伤害另走爆炸流程。
+## TaCZ 原调用链
 
-`EntityUtil.getHitResult()` 先执行忽略名单和队伍友伤过滤，再与 `HitboxHelper.getFixedBoundingBox()` 所给的 AABB 求交。命中后优先使用按实体类型配置的头部 AABB。缺少该配置时，以**当前**实体位置相对高度与**当前**眼高比较，范围为眼高上下各 `0.25` 格。静止、非蹲伏的爬行姿态在向上扩张后箱高为 `0.6625` 格，眼高约 `0.4` 格。此时爆头带占箱高约 `75.5%`。这一比例描述未配置头部 AABB 时的静止几何示例，实战命中分布还取决于射线、移动及历史样本。
+`EntityKineticBullet.onBulletTick()` 先用方块检测裁剪本 tick 的子弹线段，再按穿透和爆炸标记选择单目标 `EntityUtil.findEntityOnPath` 或多目标 `findEntitiesOnPath`。两条查询都以子弹当前 AABB `expandTowards(deltaMovement).inflate(1.0)` 收集候选，候选谓词要求实体可拾取且非旁观者；`getHitResult` 再排除伤害忽略名单、按配置排除队伍友伤，并用 `HitboxHelper.getFixedBoundingBox` 的 AABB 与线段求交。非玩家目标的爆头继续由 TaCZ 的头部 AABB 配置或眼高 ±0.25 格判定。
 
-候选表里每个实体只出现一次（来自 `level.getEntities`），并先排除射手本人与同载具成员。伤害阶段对表内每个元素各调一次伤害并递减 `pierce`；非爆炸弹命中后 `pierce` 归零即销毁，因此同一发子弹对同一目标只扣一次血。这个"一次"依赖两点：候选表不含同一实体的重复条目，以及子弹不会在后续 tick 再命中同一目标。后一条来自 `AABB.clip` 只接受开区间入射点——射线起点位于盒内时它返回空，不会在目标体内连续命中。排序只处理前 `len−1` 项，末位在多目标且高穿透时可能乱序，命中顺序不能假设严格按距离。
+开启延迟补偿时，TaCZ 在服务端玩家 tick `END` 记录历史 AABB 与速度：位置队列只保留最近两项，速度由队首与队尾位置差计算；历史箱和速度队列按 `ServerHitboxLatencyMaxSaveMs` 保留（默认 20 tick）。射手和目标均为 `ServerPlayer` 时，TaCZ 按 `floor(latencyMs × 20 / 1000 + 0.5)` 取历史下标并夹到现存范围。徒步服务器玩家的 AABB 在当前非蹲伏条件下向上扩 `1/16` 格，再沿所选位移扩张，最后整体平移 `(ServerHitboxOffset − 5) × displacement`（默认系数 `−2`）；骑乘及其他目标有单独分支。
 
-### 历史箱和位置补偿
+## KINETIC 接入
 
-开启延迟补偿时，TaCZ 在服务端玩家 tick `END` 记录历史 AABB 与位移。它先把当前位置放入队列，再计算队首到队尾的差，最后裁剪位置队列到两个元素。连续采样的稳态差值跨两个采样间隔。射手和目标均为 `ServerPlayer` 时，TaCZ 按 `floor(latencyMs × 20 / 1000 + 0.5)` 请求历史索引，并把索引夹到现存范围。历史容量在类初始化时按配置计算，默认一秒。未取得历史箱时可使用当前箱，历史分支的位移另有取值与回退逻辑。
+### 子弹起点
 
-徒步服务器玩家的 AABB 在当前非蹲伏条件下向上扩 `1/16` 格，再沿所选位移逐轴单侧扩张，最后整体平移 `(ServerHitboxOffset − 5) × displacement`，系数默认 `−2`。骑乘及其他目标有额外分支。历史箱与当前候选收集是独立条件。历史数据不包含 KINETIC 的骨骼姿态或身体区域。
+`TaczBulletSpawnMixin` 注入 `EntityKineticBullet` 的完整构造器（`@At("TAIL")`、`require = 0`）。TaCZ 原构造器把实体放在 `xOld + (x − xOld) / 2`、`yOld + (y − yOld) / 2 + eyeHeight`、`zOld + (z − zOld) / 2` 的半 tick 旧位置；移动中射击会因此从身体侧后方出弹，往右走时看起来是从左侧发出。Mixin 将实体位置和私有 `startPos` 都改为 `TaczBulletSpawn.currentEyePosition(shooter)`（当前坐标 + 当前眼高）。TaCZ 的两个公开构造器都链到该完整构造器，方向仍由 TaCZ 原有的 `shootFromRotation` 按服务端当前 `yRot`/`xRot` 计算。
 
-## KINETIC 接入与当前限制
+### 玩家姿态历史
 
-`kinetic.mixins.json` 注册带 `@Pseudo` 的 `TaczEntityUtilMixin`，注入点是**公开**的
-`EntityUtil.findEntityOnPath(Projectile, Vec3, Vec3)`（`@At("TAIL")`、`cancellable = true`、`remap = false`）。
-同类的 `getHitResult`（protected static）虽然签名逐字匹配却不被应用（注入计数恒 0），**不要再去试**。
+`TaczHitboxHistoryMixin` 在 `HitboxHelper.onPlayerTick` 的 `TAIL`、即 TaCZ 更新完自己的三个历史队列后调用 `PlayerPoseHistory.capture`，并用与 TaCZ 相同的 `SAVE_TICK` 设置容量；`onPlayerLoggedOut` 同步清理，死亡状态也清空。每个样本是服务端可验证的 `HitPoseSample`：tick、位置、速度、身体朝向、头部相对朝向、俯仰、姿态、模型 ID、持枪动画、步态相位、移动/疾跑/潜行标志。历史样本只由服务端玩家 tick 状态生成，不上传客户端骨骼或 hitbox。
 
-接管语义（仅玩家目标，且姿态可映射到内置形状）：
+### 命中重算
 
-- **否决**：TaCZ 已返回玩家、且该玩家水平速度 < `1.0E-4` 时，用当前姿态的形状重算这条射线；
-  形状落空则把结果置空。静止守卫的理由是 TaCZ 窄相用的是 `HitboxHelper` 的历史 AABB，
-  玩家移动时历史盒与当前姿态形状必然错位，此时否决等于删掉合法命中。
-- **补命中**：TaCZ 返回 `null` 时，在**与 TaCZ 相同的候选集合**
-  （`bullet.getBoundingBox().expandTowards(delta).inflate(1.0)`）里逐个玩家试形状，
-  取最近者构造 `EntityHitResult`。候选集合刻意与 TaCZ 一致——本层只在 TaCZ 已收集到的候选里
-  重新做窄相，不新增候选，符合 `BC.tacz-player-bullet-model-hitbox`。
-- **多目标**：同一条 `findEntitiesOnPath` 也注入（TAIL）。表里已有的玩家按上面的规则否决（删项），
-  再从**同一个候选盒**里补命中；改的是**副本**，最后 `setReturnValue`
-  （原表可能是不可变列表，原地改会留下半改状态）。两条路径共用 `kinetic$candidateBox`。
-- 补命中遵守原版目标过滤：`canBeHitByProjectile()`、排除射手本人、`canHarmPlayer` 队伍友伤。
-- 候选盒用 `getDeltaMovement()`（与 TaCZ 字节码一致），**不是** `end - start`：
-  子弹被方块裁剪时两者不同，用后者会缩小候选集。夹具必须显式给弹体设 delta，
-  否则 `getDeltaMovement()` 为 0、候选盒只有 0.5 格，目标根本进不来（踩过）。
-- 诊断字符串全部由 `HitShapeProbe.enabled` 门控，生产路径不分配。
+`TaczEntityUtilMixin` 以 `@Pseudo` / `require = 0` 接入 `EntityUtil.findEntityOnPath` 和 `findEntitiesOnPath` 的 `TAIL`，交由 `TaczHitResolver`：
 
-已知限制（未处理，勿当成已修）：
+- **样本帧**：目标与射手都是 `ServerPlayer` 且延迟修正开启时，按与 TaCZ 相同的 ping 下标取姿态样本，并核对 `HitboxHelper.getVelocity` 与 `getBoundingBox` 的对应值；不一致、样本缺失、目标骑乘或姿态不受支持时返回 `null`，保留 TaCZ 原结果。否则使用当前实时姿态。玩家目标的形状原点再施加与 TaCZ 相同的 `(ServerHitboxOffset − 5) × velocity` 平移。
+- **候选**：只查玩家候选，粗筛盒为子弹 AABB `expandTowards(deltaMovement)` 再膨胀 `2 + min(16, 0.8 × ping)` 格；超过 `96` 个候选时整发放弃接管。候选过滤镜像 TaCZ：`isPickable`、非旁观者、存活、排除射手/同载具、`EntityUtil.isBulletDamageIgnored`、`IGNORE_TEAM_FRIENDLY_FIRE` 队伍规则。
+- **求值**：用 `HitPoseFactory` 按同一历史样本生成逐立方体 `HitRig`，同一发内按玩家缓存；`raycastSample` 的命中点换算回世界坐标，命中分区决定 `EntityResult` 的 headshot 布尔值。动画/资源求值失败（rig 不可用）和“rig 正常但射线没打到”严格区分：前者整组回退 TaCZ 原结果，后者才删去该玩家的 AABB 命中。
+- **单目标**：原结果是玩家时用同一模型样本复核；模型确实未命中时返回其他更近的玩家模型命中或 `null`；原结果不存在时按模型命中最近者补入。原结果或候选不可用、候选超预算或任意异常都保留原结果。
+- **多目标**：复制原表，逐项重算玩家并删掉模型未命中项，补入候选中的模型命中，保留非玩家项，再按命中距离对结果稳定排序；没有变化时返回原表，避免半改状态。
+- **开关**：`HitShapeToggle.disabled` 为真时两个注入点直接放行；诊断字符串只在 `HitShapeProbe.enabled` 时写入，异常按一次告警并保留 TaCZ 结果。
 
-- **多目标路径**（`findEntitiesOnPath`）补命中后会按命中点距离稳定排序（顺序与 TaCZ 伤害循环的
-  最近优先口径一致），否则保留 TaCZ 原表顺序；同距离项保持原有相对次序。排序只发生在确有补命中
-  且结果多于一项时，单条结果不排序。
-- **反射/访问失败**：`EntityResult` 构造器、`getEntity`、`getHitPos` 任一失败或类型不匹配时，
-  整条多目标相位放弃并保留 TaCZ 原表；单目标相位保留 TaCZ 原结果。绝不提交半改的表，
-  也不把失败命中点当作最近目标。辅助读取缓存按运行时类型校验，避免跨类复用错误 `Method`。
-- **补命中的目标过滤**沿用 `canBeHitByProjectile()`、排除射手/同载具、`canHarmPlayer`；
-  没有复刻 TaCZ 的 `AmmoConfig.isBulletDamageIgnored` 与 `IGNORE_TEAM_FRIENDLY_FIRE=false`
-  配置（既有行为）。在默认配置外，补命中的候选可能比 TaCZ 原过滤更宽或更窄。
-- **单目标路径否决返回 `null` 而不是"下一个候选"**：若被否决的玩家身后还有别的目标，
-  那一发不会转打后面（多目标路径没有这个问题，它只是删表项）。
-- **历史姿态不参与**：形状只用当前 `yBodyRot`/姿态，不重建 TaCZ 的历史骨骼；
-  所以静止守卫之外的情况仍可能错位。
-- 形状层只覆盖内置 `2_steve` 形状可映射的站姿/卧姿。
+### 服务端姿态求值
 
-自检判据（`KINETIC_SELFTEST=1`，带 TaCZ）：枪口放在目标 1 格内，保证目标真的进了 TaCZ 候选集；
-断言成对——先证明"未接管窄相打不到"，再证明"接管后命中"；否决分支另有
-`orig-hit/.../veto` 分支断言。`EntityUtil.getHitResult` 被直接调用时永远走 AABB，
-它的结果只能当"未接管"的对照，不能当接管后的判据。
+`HitPoseFactory` 只对内置玩家模型 `misc/2_steve` 与 `misc/1_alex` 构建形状；模型 ID 来自玩家模型能力与服务器模型目录的 `ModelSelectionService.displayId` 结果，未知或非内置玩家模型在 `supportedPose` 中直接判为 `UNSUPPORTED`，退回 TaCZ 原 AABB，不套用中性 Steve。动画和几何从模组内置资源读取，不依赖客户端当前渲染帧：
 
-## 版本与验证边界
+- 基础动画：站立静止 `idle`、行走 `walk`、疾跑 `run`、卧姿 `climbing`。卧姿几何已包含动画 Root 的放平变换，不再额外套用旧静态 `ProneTransform`。
+- 持枪叠加：`TaczGunPoseProvider` 根据主手枪械、瞄准进度、疾跑和卧姿选择 `tac:hold:<type>`、`tac:aim:<type>`、`tac:run:<type>`、`tac:climbing:<type>` 或 `tac:climb:<type>`（`<type>` 取自 TaCZ 枪械索引的 `getType()`）；该提供者只在 TaCZ 存在时由 TaCZ mixin 注册，公共命中层不依赖 TaCZ 类型。
+- 头部：服务端 `yBodyRot` 作为身体朝向，`yHeadRot − yBodyRot` 夹到 ±85° 后作为 `kinetic.head_yaw`，`-xRot` 作为 `kinetic.head_pitch`；主模型和枪械叠加都使用同一头部输入。姿态表达式支持比较、条件、`!`、`math.*` 与头部/潜行查询，未知表达式使 rig 不可用而不是猜值。
+- 缓存：`HitPoseFactory.rigFor` 按玩家、样本 tick 和包含姿态/模型/枪动画/步态相位/头部输入的签名缓存几何；`PlayerPoseHistory` 每玩家最多保留与 TaCZ 相同数量的样本。每 tick 的样本采集中在 TaCZ 延迟修正开启且 TaCZ 自己的 `HitboxHelper` 更新时才发生，没有新增网络包。
 
-`EntityKineticBullet`、`EntityUtil`、`HitboxHelper` 与 `TacHitResult` 是 TaCZ 内部实现，不是稳定 API。后续若扩大适配范围，必须针对构建实际固定的 1.2.0-hotfix 构件核对候选收集、回溯样本、命中点和 headshot 全链路，并在可选依赖隔离下验证缺失/不匹配回退；只通过另一个 TaCZ 版本的编译或离线检查不能证明兼容。
+## 回退与限制
+
+- **仅服务端状态**：形状是服务端按内置资产和玩家状态求值的近似动画几何，不是客户端 GPU 骨骼回读；客户端上传的骨骼矩阵或 hitbox 从不作为权威输入。真实客户端中每个枪械数据包/动画的视觉对应关系尚未实机逐帧验收。
+- **支持范围**：玩家目标且模型为内置 `2_steve`/`1_alex`、姿态为站姿（含头部转动、行走、疾跑、持枪叠加）或卧姿（`Pose.SWIMMING`、非游泳且非鞘翅飞行）。潜行、骑乘、游泳、鞘翅、其他姿态、非内置玩家模型和未知枪械动画类型沿用 TaCZ 原 AABB；这些姿态没有 KINETIC 形状保证。
+- **单目标非玩家后继**：若 TaCZ 单目标原命中是玩家、模型复核未命中且没有其他玩家模型命中，本层返回 `null`，不会继续扫描同一 tick 后方的非玩家 AABB 目标；多目标路径不受此限制。
+- **候选余量**：为补回延迟期间移出 TaCZ 原粗筛的玩家，候选盒比 TaCZ 的 `inflate(1.0)` 多一个有界历史余量；非玩家目标仍使用 TaCZ 原 AABB，不因该余量获得模型形状。候选超过 `96` 个或余量超上限时保持保守回退。
+- **过滤器差异**：`AmmoConfig` 的伤害忽略和友伤配置按 TaCZ `EntityUtil` 当前字节码镜像；`TaczHitResolver` 对所有候选统一使用同载具排除，未逐一复刻 TaCZ 单/多目标在载具分支上的细微差异。
+- **分区**：headshot 由模型命中区域的 `HitPart.HEAD` 决定，不复用 TaCZ 按实体类型配置的 `HeadShotAABBConfigRead` 头部盒；非玩家目标完全沿用 TaCZ 分区与伤害流程。
+- **异常**：任一候选的样本、资产、几何求值或 `EntityResult` 构造抛出异常时，整个相位丢弃并保留 TaCZ 原结果；不会提交半改列表。
+- **不改变**：玩家物理 AABB、移动/阻挡、TaCZ 方块命中、爆炸范围伤害、近战、弹道速度和伤害数值。KINETIC 不改变 TaCZ 的候选谓词之外的过滤结果；候选补充仅限玩家模型形状。
+
+## 自检与证据
+
+`KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1` 的 Forge 专用服务器自检（TaCZ `1.2.0-hotfix`）当前为 `TOTAL=109 FAIL=0`。其中 TaCZ 段包括：
+
+- 四个运行期反射断言：`TaczBulletSpawnMixin`、`TaczHitboxHistoryMixin`、`TaczEntityUtilMixin` 的 handler 已合并到目标类，且枪械动画提供者已注册。
+- 真实 TaCZ 子弹构造器：取已加载枪械索引（自检中为 `tacz:qr_24`），设置 `xOld=0.5`、当前位置 `x=1.0`，调用 `ModernKineticGunScriptAPI` 使用的公开 9 参构造器；断言实体位置与私有 `startPos` 都是当前眼位 `(1.0, 101.62, 0.5)`，而不是 TaCZ 原半 tick 位置 `0.75`。
+- 单目标/多目标静止缝隙否决、中心命中、候选补充、稳定排序、旁观者排除。
+- 真实位置差构造的 ping=1 历史样本：三帧移动样本与 TaCZ `getVelocity`/`getBoundingBox` 一致，四个水平方向都能在历史样本位置补命中；不使用 `setDeltaMovement` 伪造速度。
+- 卧姿腿超出 AABB 的补命中、卧姿头端/脚端 `HEAD`/`BODY` 分区。
+
+单元测试覆盖 `HitPoseFactoryTest`（站姿/卧姿、头部转动、胸段侧弯、四向身体朝向、步态相位、旧顶/手臂/卧姿腿夹具、未知模型拒绝）和 `TaczBulletSpawnTest`（移动与左右平移起点）。无 TaCZ 的同一服务器自检为 `TOTAL=74 FAIL=0`，日志确认跳过 TaCZ 断言且无类加载错误，验证可选依赖隔离。这些是可重复的离线/专用服务器结果，不是真实客户端开枪、伤害结算或 GPU 视觉验收；没有启动 Minecraft 客户端。
+
+## 版本边界
+
+TaCZ 内部类与注入点随版本变化。后续若扩大适配范围，必须针对构建实际固定的 `1.2.0-hotfix` 构件核对构造器、候选收集、历史样本、命中点、headshot 与伤害循环，并在缺少 TaCZ 时验证 Mixin 不加载和回退；只通过另一 TaCZ 版本的编译或离线检查不能证明兼容。构建把 TaCZ 作为可选依赖，不打包其类；Zarith/Jolt 由 Ragdollified 侧另行提供，与 TaCZ 命中链独立。

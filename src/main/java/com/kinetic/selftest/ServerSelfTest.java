@@ -321,8 +321,8 @@ public final class ServerSelfTest {
 
         // 2.5) 分区判据：翻转映射会让这两条互换，因此能测出前后方向。
         //      沿 X 打，只穿过一端，避免"从头穿到尾"总是先打到脚。
-        var headOnlyFrom = new net.minecraft.world.phys.Vec3(px - 2, 100.25, pz - 0.85);
-        var headOnlyTo = new net.minecraft.world.phys.Vec3(px + 2, 100.25, pz - 0.85);
+        var headOnlyFrom = new net.minecraft.world.phys.Vec3(px - 2, 100.5, pz + 0.33);
+        var headOnlyTo = new net.minecraft.world.phys.Vec3(px + 2, 100.5, pz + 0.33);
         com.kinetic.hitbox.HitShapeProbe.lastPart = null;
         var headBox = player.getBoundingBox().inflate(2.0);
         java.util.Arrays.fill(com.kinetic.hitbox.HitShapeProbe.lastLocal, Double.NaN);
@@ -751,6 +751,78 @@ public final class ServerSelfTest {
             direct.setAccessible(true);
 
             ServerLevel level = server.getLevel(Level.OVERWORLD);
+            boolean bulletPlaced = false;
+            try {
+                Class<?> timeless = Class.forName("com.tacz.guns.api.TimelessAPI");
+                var gunEntries = (java.util.Set<?>) timeless.getMethod("getAllCommonGunIndex").invoke(null);
+                if (gunEntries.isEmpty()) {
+                    throw new IllegalStateException("no loaded gun index");
+                }
+                var gunEntry = (java.util.Map.Entry<?, ?>) gunEntries.iterator().next();
+                var gunId = (net.minecraft.resources.ResourceLocation) gunEntry.getKey();
+                Object gunIndex = gunEntry.getValue();
+                Object gunData = gunIndex.getClass().getMethod("getGunData").invoke(gunIndex);
+                Object bulletData = gunIndex.getClass().getMethod("getBulletData").invoke(gunIndex);
+                var mockOwner = net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                        new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "TaczSpawnOwner"));
+                ((net.minecraft.server.level.ServerPlayer) mockOwner)
+                        .setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+                // 当前 x=1.0，xOld=0.5：TaCZ 原构造器会放到 0.75（半 tick 旧位置）。
+                mockOwner.moveTo(1.0, 100.0, 0.5);
+                mockOwner.xOld = 0.5;
+                mockOwner.yOld = 100.0;
+                mockOwner.zOld = 0.5;
+                Class<?> modItems = Class.forName("com.tacz.guns.init.ModItems");
+                Object gunRegistryObject = modItems.getField("MODERN_KINETIC_GUN").get(null);
+                var gunStack = new net.minecraft.world.item.ItemStack(
+                        (net.minecraft.world.item.Item) gunRegistryObject.getClass().getMethod("get")
+                                .invoke(gunRegistryObject));
+                Class<?> igunClass = Class.forName("com.tacz.guns.api.item.IGun");
+                Object igun = igunClass.getMethod("getIGunOrNull", net.minecraft.world.item.ItemStack.class)
+                        .invoke(null, gunStack);
+                igunClass.getMethod("setGunId", net.minecraft.world.item.ItemStack.class,
+                                net.minecraft.resources.ResourceLocation.class)
+                        .invoke(igun, gunStack, gunId);
+                mockOwner.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, gunStack);
+                Class<?> operatorClass = Class.forName("com.tacz.guns.api.entity.IGunOperator");
+                Object operator = operatorClass.getMethod("fromLivingEntity",
+                        net.minecraft.world.entity.LivingEntity.class).invoke(null, mockOwner);
+                Object dataHolder = operatorClass.getMethod("getDataHolder").invoke(operator);
+                Class<?> cacheClass = Class.forName("com.tacz.guns.resource.modifier.AttachmentCacheProperty");
+                Object cache = cacheClass.getDeclaredConstructor().newInstance();
+                cacheClass.getMethod("eval", net.minecraft.world.item.ItemStack.class, gunData.getClass())
+                        .invoke(cache, gunStack, gunData);
+                dataHolder.getClass().getField("cacheProperty").set(dataHolder, cache);
+                Class<?> bulletClass = Class.forName("com.tacz.guns.entity.EntityKineticBullet");
+                // 走 ModernKineticGunScriptAPI 实际使用的公开 9 参构造器，它会链到带 startPos 修正注入的完整构造器。
+                var constructor = bulletClass.getConstructor(
+                        net.minecraft.world.level.Level.class,
+                        net.minecraft.world.entity.LivingEntity.class,
+                        net.minecraft.world.item.ItemStack.class,
+                        net.minecraft.resources.ResourceLocation.class,
+                        net.minecraft.resources.ResourceLocation.class,
+                        net.minecraft.resources.ResourceLocation.class,
+                        boolean.class, gunData.getClass(), bulletData.getClass());
+                Object bullet = constructor.newInstance(level, mockOwner, gunStack, gunId, gunId, gunId,
+                        false, gunData, bulletData);
+                var bulletPos = ((net.minecraft.world.entity.Entity) bullet).position();
+                var startField = bulletClass.getDeclaredField("startPos");
+                startField.setAccessible(true);
+                var bulletStart = (net.minecraft.world.phys.Vec3) startField.get(bullet);
+                double eyeY = mockOwner.getY() + mockOwner.getEyeHeight();
+                bulletPlaced = Math.abs(bulletPos.x - 1.0) < 1.0e-6
+                        && Math.abs(bulletPos.y - eyeY) < 1.0e-6
+                        && Math.abs(bulletPos.z - 0.5) < 1.0e-6
+                        && bulletStart != null
+                        && Math.abs(bulletStart.x - 1.0) < 1.0e-6
+                        && Math.abs(bulletStart.y - eyeY) < 1.0e-6
+                        && Math.abs(bulletStart.z - 0.5) < 1.0e-6;
+                log("TaCZ 子弹构造器实测：gun=" + gunId + " pos=" + bulletPos + " start=" + bulletStart
+                        + " eyeY=" + eyeY + " correct=" + bulletPlaced);
+            } catch (Throwable failure) {
+                log("TaCZ 子弹构造器实测失败：" + failure);
+            }
+            failed += check("TaCZ 子弹构造器：半 tick 位移下生成于当前眼位且 startPos 同步", bulletPlaced);
             net.minecraft.world.entity.player.Player target =
                     net.minecraftforge.common.util.FakePlayerFactory.get(level,
                             new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "TaczTarget"));
@@ -777,6 +849,23 @@ public final class ServerSelfTest {
             Class<?> helper = Class.forName("com.tacz.guns.util.HitboxHelper");
             var onTick = helper.getMethod("onPlayerTick",
                     net.minecraft.world.entity.player.Player.class);
+            // 反射确认三个 TaCZ 注入体确实合并进了目标类（不是只编过源码）。
+            Class<?> bulletClass = Class.forName("com.tacz.guns.entity.EntityKineticBullet");
+            boolean spawnHook = java.util.Arrays.stream(bulletClass.getDeclaredMethods())
+                    .anyMatch(m -> m.getName().contains("useCurrentEyePosition"));
+            boolean historyHook = java.util.Arrays.stream(helper.getDeclaredMethods())
+                    .anyMatch(m -> m.getName().contains("capturePose"));
+            boolean hitHook = java.util.Arrays.stream(util.getDeclaredMethods())
+                    .anyMatch(m -> m.getName().contains("shapePhase"));
+            log("TaCZ 注入体：spawn=" + spawnHook + " history=" + historyHook + " hit=" + hitHook);
+            failed += check("TaCZ 注入：子弹生成构造器 hook 已应用", spawnHook);
+            failed += check("TaCZ 注入：玩家姿态历史 hook 已应用", historyHook);
+            failed += check("TaCZ 注入：命中重算 hook 已应用", hitHook);
+            Class<?> providerClass = Class.forName("com.kinetic.hitbox.TaczGunPoseProvider");
+            boolean providerRegistered = (boolean) providerClass.getMethod("registered").invoke(null);
+            log("TaCZ 注入体：gunProvider=" + providerRegistered);
+            failed += check("TaCZ 注入：枪械动画提供者已注册", providerRegistered);
+
             for (int i = 0; i < 8; i++) {
                 onTick.invoke(null, target);
             }
@@ -1139,8 +1228,80 @@ public final class ServerSelfTest {
             failed += check("TaCZ 移动玩家：补命中不受静止守卫影响（头顶仍补回）",
                     movingTopHit != null);
 
+            // 真实历史移动：射手 50ms => ping=1，取上一帧位置与相邻位置速度。
+            // 不能用 setDeltaMovement 代替：TaCZ 的速度由位置样本差计算。
+            var gunOwner = net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                    new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "TaczOwner"));
+            ((net.minecraft.server.level.ServerPlayer) gunOwner).latency = 50;
+            ((net.minecraft.server.level.ServerPlayer) gunOwner)
+                    .setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            level.addFreshEntity(gunOwner);
+            shooter.setOwner(gunOwner);
+            var logout = helper.getMethod("onPlayerLoggedOut",
+                    net.minecraft.world.entity.player.Player.class);
+            double[][] directions = {{0.5, 0}, {-0.5, 0}, {0, 0.5}, {0, -0.5}};
+            for (double[] direction : directions) {
+                logout.invoke(null, target);
+                target.setPose(net.minecraft.world.entity.Pose.STANDING);
+                target.refreshDimensions();
+                target.setYBodyRot(0.0f);
+                target.setYHeadRot(0.0f);
+                target.moveTo(0.5, 100.0, 0.5);
+                onTick.invoke(null, target);
+                target.moveTo(0.5 + direction[0] * 0.5, 100.0, 0.5 + direction[1] * 0.5);
+                onTick.invoke(null, target);
+                target.moveTo(0.5 + direction[0], 100.0, 0.5 + direction[1]);
+                onTick.invoke(null, target);
+                var sample = com.kinetic.hitbox.PlayerPoseHistory.at(target, 1);
+                log("TaCZ 历史采样诊断 queued=" + com.kinetic.hitbox.PlayerPoseHistory.queuedSamples(target)
+                        + " sample=" + (sample == null ? "null" : sample.position()
+                                + " v=" + sample.velocity() + " pose=" + sample.pose()
+                                + " model=" + sample.modelId())
+                        + " helperV=" + helper.getMethod("getVelocity", net.minecraft.world.entity.player.Player.class, int.class)
+                                .invoke(null, target, 1)
+                        + " helperBox=" + helper.getMethod("getBoundingBox", net.minecraft.world.entity.player.Player.class, int.class)
+                                .invoke(null, target, 1)
+                        + " ownerIsGunOwner=" + (shooter.getOwner() == gunOwner)
+                        + " latency=" + ((net.minecraft.server.level.ServerPlayer) gunOwner).latency
+                        + " latencyFix=" + com.tacz.guns.config.common.OtherConfig.SERVER_HITBOX_LATENCY_FIX.get());
+                double originX = sample == null ? 0.5 : sample.position().x + sample.velocity().x * -2.0;
+                double originZ = sample == null ? 0.5 : sample.position().z + sample.velocity().z * -2.0;
+                boolean validSample = sample != null
+                        && Math.abs(sample.position().x - (0.5 + direction[0] * 0.5)) < 1.0e-6
+                        && Math.abs(sample.position().z - (0.5 + direction[1] * 0.5)) < 1.0e-6
+                        && Math.abs(sample.velocity().x - direction[0] * 0.5) < 1.0e-6
+                        && Math.abs(sample.velocity().z - direction[1] * 0.5) < 1.0e-6;
+                failed += check("TaCZ 历史移动：ping 样本与速度来自真实位置差 ("
+                        + direction[0] + "," + direction[1] + ")", validSample);
+                shooter.moveTo(originX, 101.0, originZ - 1.0);
+                var historyFrom = new net.minecraft.world.phys.Vec3(originX, 101.9, originZ - 2.0);
+                var historyTo = new net.minecraft.world.phys.Vec3(originX, 101.9, originZ + 2.0);
+                com.kinetic.hitbox.HitShapeProbe.lastBranch = null;
+                com.kinetic.hitbox.HitShapeProbe.lastCandidateCount = 0;
+                com.kinetic.hitbox.HitShapeProbe.lastPart = null;
+                Object historyHit = find.invoke(null, shooter, historyFrom, historyTo);
+                log("TaCZ 历史移动 dir=" + java.util.Arrays.toString(direction)
+                        + " current=" + target.position() + " sampleOrigin=(" + originX + "," + originZ
+                        + ") hit=" + (historyHit != null)
+                        + " branch=" + com.kinetic.hitbox.HitShapeProbe.lastBranch
+                        + " candidates=" + com.kinetic.hitbox.HitShapeProbe.lastCandidateCount
+                        + " part=" + com.kinetic.hitbox.HitShapeProbe.lastPart
+                        + " err=" + com.kinetic.hitbox.HitShapeProbe.lastError);
+                failed += check("TaCZ 历史移动：模型头顶在历史样本位置补命中 ("
+                        + direction[0] + "," + direction[1] + ")",
+                        historyHit != null && entityOf(historyHit) == target);
+            }
+            shooter.setOwner(null);
+            retire(gunOwner);
+
             // 卧姿腿：玩家趴下后 AABB 只有 0.6 高 0.6 深，身体沿 z 摊开约 1.8 格，
             // 腿完全在 AABB 外——"趴下打腿打不到"的报告位置。
+            target.moveTo(0.5, 100.0, 0.5);
+            target.xOld = target.getX();
+            target.yOld = target.getY();
+            target.zOld = target.getZ();
+            target.setYBodyRot(0.0f);
+            target.setYHeadRot(0.0f);
             target.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
             target.setPose(net.minecraft.world.entity.Pose.SWIMMING);
             target.setSwimming(false);

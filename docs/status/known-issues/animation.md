@@ -4,8 +4,10 @@
 
 ## TaCZ player projectile hit detection
 
-- `TaczEntityUtilMixin` 已注册在 `kinetic.mixins.json`，通过 `@Pseudo` 和 `require=0` 条件接入 TaCZ `EntityUtil.getHitResult`。当前只对高度约 `1.8`、速度平方不超过 `1.0E-4` 的玩家目标使用内置 `2_steve` 当前静态形状；形状未命中时取消该次 TaCZ 命中，移动目标及其他姿态沿用 TaCZ 原逻辑。它不会增加 TaCZ AABB 之外的候选，也不更改爆炸范围伤害。
-- TaCZ `1.2.0-hotfix` 的测试服务器日志已确认 Mixin apply，直接窄相中心、缝隙和移动守卫断言通过。FakePlayer 未能通过 `findEntityOnPath` 候选阶段，因此真实开枪、历史箱/移动补偿和伤害链仍未验收。适配不重建 TaCZ 历史箱或动画骨骼。服务端不求值 KINETIC animation/controller/bones，客户端矩阵或上传 hitbox 不作为权威输入。完整范围与回退见[产品决策](../../product-decisions/decisions/visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox)，当前调用链见[架构说明](../../architecture/integration/tacz-hit-detection.md)。共享 `ProjectileUtil` 与 LR 投掷物是另两条路径，见[支持状态](../support-and-verification.md)、[ProjectileUtil 架构](../../architecture/integration/projectile-hit-detection.md)及[LR 架构](../../architecture/integration/lr-throwable-hit-detection.md)。
+- TaCZ 命中链已在本地 `1.2.0-hotfix` 服务器自检中确认三个注入体应用：`TaczBulletSpawnMixin` 把子弹实体与 `startPos` 从半 tick 旧位置改到服务端当前眼位，修复移动射击从身体侧后方出弹；`TaczHitboxHistoryMixin` 在 `HitboxHelper.onPlayerTick` 末尾采集服务端姿态历史；`TaczEntityUtilMixin` 在 `findEntityOnPath` / `findEntitiesOnPath` 末尾用同一历史样本重算玩家模型命中。完整机制、候选余量和回退条件见 [TaCZ 命中架构](../../architecture/integration/tacz-hit-detection.md) 与 [BC.tacz-player-bullet-model-hitbox](../../product-decisions/decisions/visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox)。
+- 当前服务端自检为 `TOTAL=109 FAIL=0`，覆盖静止缝隙否决、中心命中、多目标排序、真实位置差历史样本四向补命中、卧姿腿/头脚分区、三个 handler 的运行期反射存在性、枪械动画提供者注册，以及真实 TaCZ 子弹构造器在当前眼位生成且同步 `startPos`。自检使用 FakePlayer 与直接调用 `EntityUtil`，未走真实客户端开枪、命中回调和伤害结算；没有启动 Minecraft 客户端。
+- 服务端姿态只使用内置 `misc/2_steve` 与 `misc/1_alex` 的 `main.animation.json` / `tac.animation.json`，支持站立（含头部转动、行走、疾跑、持枪叠加）和卧姿（含胸段随头部侧弯）；潜行、骑乘、非内置模型和未知枪械动画走回退。动画是服务端按内置资源求值的近似几何，不读取客户端 GPU 骨骼或上传 hitbox；真实客户端逐枪视觉、伤害数值和不同枪械数据包仍未实机验收。
+- 已知边界：单目标路径在 TaCZ 原玩家命中被模型否决且没有其他玩家模型命中时返回 `null`，不会继续检查后方的非玩家 AABB 目标；候选余量按 `2 + min(16, 0.8 × ping)` 扩展，超过 `96` 个候选整发回退；headshot 使用模型 `HitPart.HEAD`，不复刻 TaCZ 的 `HeadShotAABBConfigRead` 头部配置。其他姿态与非玩家目标保持 TaCZ 原逻辑。
 
 ## 载具与披风
 
