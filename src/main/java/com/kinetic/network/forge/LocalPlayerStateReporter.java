@@ -26,7 +26,7 @@ final class LocalPlayerStateReporter {
         }
     }
 
-    synchronized void acceptAuthoritativeFull(Hash256 modelHash, Integer roamingKey) {
+    synchronized void acceptAuthoritativeFull(Hash256 modelHash, Long roamingKey) {
         if (bindCurrentSession()) {
             planner.acceptAuthority(modelHash, roamingKey);
         }

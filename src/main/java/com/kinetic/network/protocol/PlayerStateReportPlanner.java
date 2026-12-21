@@ -21,7 +21,7 @@ public final class PlayerStateReportPlanner {
      * known: a FULL that omitted roaming still binds the report authority, and the applied model
      * names that namespace once it is available.
      */
-    public record RoamingSample(Integer modelKey, Map<String, Float> values) {
+    public record RoamingSample(Long modelKey, Map<String, Float> values) {
         private static final RoamingSample ABSENT = new RoamingSample(null, Map.of());
 
         public RoamingSample {
@@ -40,13 +40,13 @@ public final class PlayerStateReportPlanner {
     private PlayerStateReportPolicy policy;
     private boolean authorityKnown;
     private Hash256 authoritativeModelHash;
-    private Integer authoritativeRoamingKey;
+    private Long authoritativeRoamingKey;
     private boolean needsFull;
     private long lastOpportunityNanos;
     private long lastFullOpportunityNanos;
     private String animationId = "";
     private String observedAnimationId;
-    private int observedRoamingKey;
+    private long observedRoamingKey;
     private Map<String, Float> observedRoaming = Map.of();
 
     public void beginSession(PlayerStateReportPolicy policy) {
@@ -88,7 +88,7 @@ public final class PlayerStateReportPlanner {
      * that scope to empty; it therefore still binds the report authority, and until the applied
      * model names the namespace the planner only withholds that one section.
      */
-    public boolean acceptAuthority(Hash256 modelHash, Integer roamingKey) {
+    public boolean acceptAuthority(Hash256 modelHash, Long roamingKey) {
         if (policy == null) {
             return false;
         }
@@ -109,7 +109,7 @@ public final class PlayerStateReportPlanner {
         return true;
     }
 
-    public Integer authoritativeRoamingKey() {
+    public Long authoritativeRoamingKey() {
         return authoritativeRoamingKey;
     }
 
@@ -178,7 +178,7 @@ public final class PlayerStateReportPlanner {
     }
 
     private static RoamingState roamingDelta(
-            int modelKey, Map<String, Float> current, Map<String, Float> previous,
+            long modelKey, Map<String, Float> current, Map<String, Float> previous,
             boolean includeEmpty) {
         RoamingState.Builder result = includeEmpty ? RoamingState.newBuilder().setModelKey(modelKey) : null;
         for (var entry : current.entrySet()) {

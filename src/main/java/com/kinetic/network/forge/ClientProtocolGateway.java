@@ -125,7 +125,7 @@ public final class ClientProtocolGateway {
         STATE_REPORTER.setAnimation("");
     }
 
-    public static void acceptAuthoritativeFull(Hash256 modelHash, Integer roamingKey) {
+    public static void acceptAuthoritativeFull(Hash256 modelHash, Long roamingKey) {
         STATE_REPORTER.acceptAuthoritativeFull(modelHash, roamingKey);
     }
 

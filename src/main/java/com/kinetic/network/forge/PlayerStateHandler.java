@@ -199,7 +199,7 @@ public final class PlayerStateHandler {
         }
 
         Object2FloatOpenHashMap<String> roamingVariables = null;
-        var roamingKey = 0;
+        long roamingKey = 0;
         if (sections.contains(PlayerStateSection.ROAMING) && (report.hasRoaming() || full)) {
             roamingKey = report.hasRoaming() ? report.roamingUnsafe().modelKey()
                     : capability.getModelId().roamingHash();
@@ -337,7 +337,7 @@ public final class PlayerStateHandler {
      * reason to withhold the report authority. The wire compresses the builtin default model to a
      * flag, and such a FULL leaves the namespace to the applied model.
      */
-    static Integer selfFullRoamingKey(
+    static Long selfFullRoamingKey(
             PlayerStateUpdate update, Hash256 modelHash) {
         if (update.hasRoaming()) {
             return update.roamingUnsafe().modelKey();
@@ -373,6 +373,6 @@ public final class PlayerStateHandler {
         return EntityRef.newBuilder().setEntityId(entityId).build();
     }
 
-    record RoamingApplication(boolean full, Integer modelKey, Int2FloatOpenHashMap values) {
+    record RoamingApplication(boolean full, Long modelKey, Int2FloatOpenHashMap values) {
     }
 }

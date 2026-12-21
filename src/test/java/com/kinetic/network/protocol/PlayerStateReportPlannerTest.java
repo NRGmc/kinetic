@@ -110,7 +110,7 @@ class PlayerStateReportPlannerTest {
                 sample(11, Map.of("speed", 1F))).orElseThrow();
         assertEquals(StateWriteMode.STATE_WRITE_MODE_DELTA,
                 adopted.mode());
-        assertEquals(11, adopted.roamingUnsafe().modelKey());
+        assertEquals(11L, adopted.roamingUnsafe().modelKey());
         assertEquals(1F, adopted.roamingUnsafe().variables().get(0).value_());
 
         assertTrue(planner.observe(1 + 2 * DELTA_INTERVAL_NANOS, 3,
@@ -125,11 +125,11 @@ class PlayerStateReportPlannerTest {
         var planner = new PlayerStateReportPlanner();
         planner.beginSession(PlayerStateReportPolicy.gameServer(true));
         assertTrue(planner.observe(1, 3, sample(11, Map.of("speed", 1F))).isEmpty());
-        assertTrue(planner.acceptAuthority(hash(1), 11));
+        assertTrue(planner.acceptAuthority(hash(1), 11L));
 
         var full = planner.observe(1, 3, sample(11, Map.of("speed", 1F))).orElseThrow();
         assertTrue(full.hasRoaming());
-        assertEquals(11, full.roamingUnsafe().modelKey());
+        assertEquals(11L, full.roamingUnsafe().modelKey());
         assertTrue(planner.observe(1 + DELTA_INTERVAL_NANOS,
                 3, sample(11, Map.of("speed", 1F))).isEmpty());
 
@@ -149,7 +149,7 @@ class PlayerStateReportPlannerTest {
                 () -> sample(11, Map.of("speed", (float) calls.incrementAndGet()));
 
         assertTrue(planner.observe(1, 3, sampler).isEmpty());
-        planner.acceptAuthority(hash(1), 11);
+        planner.acceptAuthority(hash(1), 11L);
         assertEquals(1F, planner.observe(1, 3, sampler).orElseThrow()
                 .roamingUnsafe().variables().get(0).value_());
         assertTrue(planner.observe(DELTA_INTERVAL_NANOS, 3, sampler).isEmpty());
@@ -171,7 +171,7 @@ class PlayerStateReportPlannerTest {
         var changed = planner.observe(1 + DELTA_INTERVAL_NANOS, 3,
                 sample(11, Map.of())).orElseThrow();
         assertEquals(StateWriteMode.STATE_WRITE_MODE_DELTA, changed.mode());
-        assertEquals(11, changed.roamingUnsafe().modelKey());
+        assertEquals(11L, changed.roamingUnsafe().modelKey());
         assertTrue(changed.roamingUnsafe().variables().isEmpty());
         assertTrue(planner.observe(1 + 2 * DELTA_INTERVAL_NANOS, 3,
                 sample(11, Map.of())).isEmpty());
@@ -180,7 +180,7 @@ class PlayerStateReportPlannerTest {
     private static PlayerStateReportPlanner planner(boolean syncRoaming) {
         var planner = new PlayerStateReportPlanner();
         planner.beginSession(PlayerStateReportPolicy.gameServer(syncRoaming));
-        assertTrue(planner.acceptAuthority(hash(1), syncRoaming ? 1 : null));
+        assertTrue(planner.acceptAuthority(hash(1), syncRoaming ? 1L : null));
         return planner;
     }
 
@@ -189,7 +189,7 @@ class PlayerStateReportPlannerTest {
     }
 
     private static PlayerStateReportPlanner.RoamingSample sample(
-            int modelKey, Map<String, Float> values) {
+            long modelKey, Map<String, Float> values) {
         return new PlayerStateReportPlanner.RoamingSample(modelKey, values);
     }
 

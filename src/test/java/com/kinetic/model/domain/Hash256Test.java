@@ -55,14 +55,18 @@ class Hash256Test {
     }
 
     @Test
-    void roamingHashUsesTheFirstFourBytesInBigEndianOrder() {
+    void roamingHashUsesTheFirstEightBytesInBigEndianOrder() {
         var bytes = new byte[Hash256.SIZE];
         bytes[0] = (byte) 0x89;
         bytes[1] = (byte) 0xab;
         bytes[2] = (byte) 0xcd;
         bytes[3] = (byte) 0xef;
+        bytes[4] = 0x01;
+        bytes[5] = 0x23;
+        bytes[6] = 0x45;
+        bytes[7] = 0x67;
 
-        assertEquals(0x89abcdef, new Hash256(bytes).roamingHash());
+        assertEquals(0x89abcdef01234567L, new Hash256(bytes).roamingHash());
     }
 
     private static byte[] bytes(int start) {

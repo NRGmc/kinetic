@@ -59,9 +59,9 @@ public final class Hash256 implements Comparable<Hash256> {
         return matches(value, 0, value.length);
     }
 
-    /** Only roaming-variable synchronization is allowed to use this truncated value. */
-    public int roamingHash() {
-        return (int) (word0 >>> Integer.SIZE);
+    /** Only roaming-variable synchronization is allowed to use this 64-bit prefix. */
+    public long roamingHash() {
+        return word0;
     }
 
     @Override

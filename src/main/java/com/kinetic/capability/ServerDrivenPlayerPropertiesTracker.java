@@ -25,10 +25,10 @@ public final class ServerDrivenPlayerPropertiesTracker {
             GameplayState.newBuilder().build();
     private final Object2IntOpenHashMap<MobEffect> pendingEffects = new Object2IntOpenHashMap<>();
     private AnimationState pendingAnimation;
-    private int pendingRoamingKey;
+    private long pendingRoamingKey;
     private final Object2FloatOpenHashMap<String> pendingRoaming = new Object2FloatOpenHashMap<>();
     /** 最近一次已经交给广播层的 Roaming 基线；只用于精确去重，不参与权威状态裁决。 */
-    private int sentRoamingKey;
+    private long sentRoamingKey;
     private final Object2FloatOpenHashMap<String> sentRoaming = new Object2FloatOpenHashMap<>();
 
     private int expLevel = -1;
@@ -132,7 +132,7 @@ public final class ServerDrivenPlayerPropertiesTracker {
         pendingAnimation = null;
     }
 
-    public void updateMolangVars(ServerPlayer player, boolean sync, int modelKey,
+    public void updateMolangVars(ServerPlayer player, boolean sync, long modelKey,
                                  Object2FloatMap<String> variables) {
         if (lowBandwidth || !sync) {
             return;
@@ -167,7 +167,7 @@ public final class ServerDrivenPlayerPropertiesTracker {
     }
 
     /** 客户端 DELTA 已成功交给广播层：合并去重基线，供下一次服务端采样使用。 */
-    public void noteClientRoamingDelivered(int modelKey, Object2FloatMap<String> variables) {
+    public void noteClientRoamingDelivered(long modelKey, Object2FloatMap<String> variables) {
         if (sentRoamingKey != modelKey) {
             sentRoaming.clear();
         }
@@ -176,7 +176,7 @@ public final class ServerDrivenPlayerPropertiesTracker {
     }
 
     /** FULL 已包含整个命名空间：后续 DELTA 只携带相对这份基线的真实变化。 */
-    public void noteFullRoaming(int modelKey, Object2FloatMap<String> variables) {
+    public void noteFullRoaming(long modelKey, Object2FloatMap<String> variables) {
         sentRoamingKey = modelKey;
         sentRoaming.clear();
         sentRoaming.putAll(variables);

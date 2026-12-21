@@ -609,7 +609,7 @@ public final class ServerSelfTest {
             if (capabilityReady) {
                 capability.consumeDirty();
                 var fullTracker = capability.getPropertiesTracker();
-                int fullKey = capability.getModelId().roamingHash();
+                long fullKey = capability.getModelId().roamingHash();
                 var fullVars = new it.unimi.dsi.fastutil.objects.Object2FloatOpenHashMap<String>();
                 fullVars.put("full", 1.25F);
                 Thread.sleep(220L);

@@ -65,13 +65,13 @@ class PlayerStateHandlerDeltaTest {
         var bound = PlayerStateHandler.selfFullRoamingKey(full, hash);
 
         assertNotNull(bound);
-        assertEquals(hash.roamingHash(), bound.intValue());
+        assertEquals(hash.roamingHash(), bound.longValue());
 
         var withSection = full.toBuilder()
                 .setRoaming(RoamingState.newBuilder()
-                        .setModelKey(77).build())
+                        .setModelKey(77L).build())
                 .build();
-        assertEquals(77, PlayerStateHandler.selfFullRoamingKey(withSection, hash).intValue());
+        assertEquals(77L, PlayerStateHandler.selfFullRoamingKey(withSection, hash).longValue());
 
         var builtinDefault = PlayerStateHandler.selfFullRoamingKey(full, null);
 

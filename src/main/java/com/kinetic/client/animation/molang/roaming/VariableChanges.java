@@ -3,11 +3,11 @@ package com.kinetic.client.animation.molang.roaming;
 import it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap;
 
 public class VariableChanges {
-    public final int modelHashShort;
+    public final long modelKey;
     public final Int2FloatOpenHashMap variables;
 
-    public VariableChanges(int modelHashShort, int initSize) {
-        this.modelHashShort = modelHashShort;
+    public VariableChanges(long modelKey, int initSize) {
+        this.modelKey = modelKey;
         this.variables = new Int2FloatOpenHashMap(initSize);
     }
 }

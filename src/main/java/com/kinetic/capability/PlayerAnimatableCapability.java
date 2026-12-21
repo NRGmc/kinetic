@@ -180,7 +180,7 @@ public final class PlayerAnimatableCapability extends CustomPlayerEntity {
         }
     }
 
-    public void resetRoamingVars(int modelHashShort, Int2FloatOpenHashMap vars) {
+    public void resetRoamingVars(long modelHashShort, Int2FloatOpenHashMap vars) {
         roamingSession.resetFromServer(modelHashShort, vars);
     }
 
@@ -188,11 +188,11 @@ public final class PlayerAnimatableCapability extends CustomPlayerEntity {
         roamingSession.clearFromServer();
     }
 
-    public boolean hasRoamingStorage(int hashShort) {
+    public boolean hasRoamingStorage(long hashShort) {
         return roamingSession.hasStorage(hashShort);
     }
 
-    public void updateRemoteRoamingVars(int modelHashShort, Int2FloatMap vars) {
+    public void updateRemoteRoamingVars(long modelHashShort, Int2FloatMap vars) {
         roamingSession.updateRemote(modelHashShort, vars);
     }
 
@@ -200,16 +200,16 @@ public final class PlayerAnimatableCapability extends CustomPlayerEntity {
         roamingSession.flushLocalChanges();
     }
 
-    public RoamingSnapshot roamingSnapshot(int authoritativeModelKey) {
+    public RoamingSnapshot roamingSnapshot(long authoritativeModelKey) {
         return roamingSession.snapshot(authoritativeModelKey);
     }
 
     /** The roaming namespace of the applied model, or null before one is loaded. */
-    public Integer localRoamingKey() {
+    public Long localRoamingKey() {
         return roamingSession.currentRoamingKey();
     }
 
-    public record RoamingSnapshot(int modelKey, Int2FloatOpenHashMap values) {
+    public record RoamingSnapshot(long modelKey, Int2FloatOpenHashMap values) {
     }
 
     public void moveFrom(PlayerAnimatableCapability source) {

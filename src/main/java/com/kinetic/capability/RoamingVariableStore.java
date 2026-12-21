@@ -1,8 +1,8 @@
 package com.kinetic.capability;
 
 import com.kinetic.model.domain.Hash256;
-import it.unimi.dsi.fastutil.ints.Int2ReferenceOpenHashMap;
-import it.unimi.dsi.fastutil.ints.IntSet;
+import it.unimi.dsi.fastutil.longs.Long2ReferenceOpenHashMap;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.Object2FloatMap;
 import it.unimi.dsi.fastutil.objects.Object2FloatOpenHashMap;
 import net.minecraft.nbt.CompoundTag;
@@ -14,8 +14,8 @@ import java.util.function.Consumer;
 
 /** Persistent roaming-variable storage plus deferred access before a model is selected. */
 final class RoamingVariableStore {
-    private Int2ReferenceOpenHashMap<Object2FloatOpenHashMap<String>> variables =
-            new Int2ReferenceOpenHashMap<>();
+    private Long2ReferenceOpenHashMap<Object2FloatOpenHashMap<String>> variables =
+            new Long2ReferenceOpenHashMap<>();
     private final Queue<Consumer<Object2FloatOpenHashMap<String>>> pending = new ArrayDeque<>();
 
     Object2FloatOpenHashMap<String> variables(Hash256 modelHash) {
@@ -40,7 +40,7 @@ final class RoamingVariableStore {
         return modelHash == null ? Optional.empty() : Optional.of(variables(modelHash));
     }
 
-    void update(int roamingHash, Object2FloatMap<String> changes) {
+    void update(long roamingHash, Object2FloatMap<String> changes) {
         variables.compute(roamingHash, (hash, values) -> {
             if (values == null) {
                 return new Object2FloatOpenHashMap<>(changes);
@@ -50,14 +50,14 @@ final class RoamingVariableStore {
         });
     }
 
-    void replace(int roamingHash, Object2FloatMap<String> values) {
+    void replace(long roamingHash, Object2FloatMap<String> values) {
         variables.put(roamingHash, new Object2FloatOpenHashMap<>(values));
     }
 
-    void trim(IntSet retainedHashes) {
-        var iterator = variables.int2ReferenceEntrySet().fastIterator();
+    void trim(LongSet retainedHashes) {
+        var iterator = variables.long2ReferenceEntrySet().fastIterator();
         while (iterator.hasNext()) {
-            if (!retainedHashes.contains(iterator.next().getIntKey())) {
+            if (!retainedHashes.contains(iterator.next().getLongKey())) {
                 iterator.remove();
             }
         }
@@ -66,17 +66,17 @@ final class RoamingVariableStore {
     void moveFrom(RoamingVariableStore source) {
         variables = source.variables;
         pending.addAll(source.pending);
-        source.variables = new Int2ReferenceOpenHashMap<>();
+        source.variables = new Long2ReferenceOpenHashMap<>();
         source.pending.clear();
     }
 
     CompoundTag serialize() {
         var storageTag = new CompoundTag();
-        variables.int2ReferenceEntrySet().fastForEach(storageEntry -> {
+        variables.long2ReferenceEntrySet().fastForEach(storageEntry -> {
             var valuesTag = new CompoundTag();
             storageEntry.getValue().object2FloatEntrySet().fastForEach(entry ->
                     valuesTag.putFloat(entry.getKey(), entry.getFloatValue()));
-            storageTag.put(String.valueOf(storageEntry.getIntKey()), valuesTag);
+            storageTag.put(String.valueOf(storageEntry.getLongKey()), valuesTag);
         });
         return storageTag;
     }
@@ -84,9 +84,9 @@ final class RoamingVariableStore {
     void deserialize(CompoundTag storageTag) {
         variables.clear();
         for (var hashText : storageTag.getAllKeys()) {
-            final int roamingHash;
+            final long roamingHash;
             try {
-                roamingHash = Integer.parseInt(hashText);
+                roamingHash = Long.parseLong(hashText);
             } catch (NumberFormatException ignored) {
                 continue;
             }

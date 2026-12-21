@@ -52,8 +52,8 @@ class ProtocolInteroperabilityTest {
     private static final String V1_FRAME_HEX = "04" + V1_PROTO_HEX;
     private static final String PLAYER_STATE_FULL_PROTO_HEX =
             "0a14080712104142434445464748494a4b4c4d4e4f5010011a121005181420122814301738004012"
-                    + "0800480022150a1310020a0f6d696e6563726166743a73706565642a06120469646c653219"
-                    + "0d785634121212150000c03f0a0b71756572792e7370656564";
+                    + "0800480022150a1310020a0f6d696e6563726166743a73706565642a06120469646c65321d"
+                    + "0978563412000000001212150000c03f0a0b71756572792e7370656564";
     private static final String PLAYER_STATE_DELTA_PROTO_HEX =
             "0a14080712104142434445464748494a4b4c4d4e4f5010021a020800";
     private static final String PLAYER_STATE_UPDATE_PROTO_HEX =
@@ -134,7 +134,7 @@ class ProtocolInteroperabilityTest {
         assertTrue(gameplay.hasField(flying));
         assertFalse((boolean) gameplay.getField(flying));
         var roaming = messageField(full, "roaming");
-        assertEquals(0x12345678, field(roaming, "model_key"));
+        assertEquals(0x12345678L, field(roaming, "model_key"));
         assertEquals(1.5F, field(repeatedMessage(roaming, "variables", 0), "value"));
 
         var delta = ProtobufJavaOracle.parse(
@@ -351,7 +351,7 @@ class ProtocolInteroperabilityTest {
                 .setAnimation(AnimationState.newBuilder()
                         .setAnimationId("idle").build())
                 .setRoaming(RoamingState.newBuilder()
-                        .setModelKey(0x12345678)
+                        .setModelKey(0x12345678L)
                         .addVariables(com.kinetic.proto.network.MolangVariable
                                 .newBuilder().setName("query.speed").setValue(1.5F).build())
                         .build())

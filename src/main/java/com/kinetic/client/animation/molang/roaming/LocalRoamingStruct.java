@@ -16,15 +16,15 @@ public class LocalRoamingStruct implements Struct {
 
     private final Int2FloatOpenHashMap values;
     private final IntOpenHashSet names;
-    private final int modelHashShort;
+    private final long modelKey;
     private VariableChanges changes;
     private boolean dirty = false;
 
-    public LocalRoamingStruct(int modelHashShort, Int2FloatOpenHashMap values) {
-        this.changes = new VariableChanges(modelHashShort, 4);
+    public LocalRoamingStruct(long modelKey, Int2FloatOpenHashMap values) {
+        this.changes = new VariableChanges(modelKey, 4);
         this.values = values;
         this.names = new IntOpenHashSet(values.keySet());
-        this.modelHashShort = modelHashShort;
+        this.modelKey = modelKey;
     }
 
     @Override
@@ -66,7 +66,7 @@ public class LocalRoamingStruct implements Struct {
 
     public VariableChanges popChanges() {
         var ret = changes;
-        changes = new VariableChanges(modelHashShort, ret.variables.size());
+        changes = new VariableChanges(modelKey, ret.variables.size());
         dirty = false;
         return ret;
     }

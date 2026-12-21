@@ -1,7 +1,7 @@
 package com.kinetic.capability;
 
 import com.kinetic.model.domain.Hash256;
-import it.unimi.dsi.fastutil.ints.IntSet;
+import it.unimi.dsi.fastutil.longs.LongSet;
 import it.unimi.dsi.fastutil.objects.Object2FloatMap;
 import it.unimi.dsi.fastutil.objects.Object2FloatOpenHashMap;
 import java.util.Objects;
@@ -112,7 +112,7 @@ public final class ModelInfoCapability {
         return roamingVariables.get(modelId);
     }
 
-    public void updateRoamingVars(ServerPlayer player, int modelKey,
+    public void updateRoamingVars(ServerPlayer player, long modelKey,
                                   Object2FloatMap<String> variables) {
         roamingVariables.update(modelKey, variables);
         propertiesTracker.updateMolangVars(player, !dirty,
@@ -123,7 +123,7 @@ public final class ModelInfoCapability {
         propertiesTracker.acceptClientAnimation(animation);
     }
 
-    public void applyClientRoaming(int modelKey,
+    public void applyClientRoaming(long modelKey,
                                    Object2FloatMap<String> variables,
                                    boolean full) {
         if (full) {
@@ -134,7 +134,7 @@ public final class ModelInfoCapability {
         propertiesTracker.acceptClientRoaming();
     }
 
-    public void trimRoamingStorage(IntSet retainedHashes) {
+    public void trimRoamingStorage(LongSet retainedHashes) {
         roamingVariables.trim(retainedHashes);
     }
 

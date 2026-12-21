@@ -5,7 +5,7 @@ import com.kinetic.client.animation.molang.roaming.RemoteRoamingStruct;
 import com.kinetic.molang.runtime.Struct;
 import it.unimi.dsi.fastutil.ints.Int2FloatMap;
 import it.unimi.dsi.fastutil.ints.Int2FloatOpenHashMap;
-import it.unimi.dsi.fastutil.ints.Int2ReferenceOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2ReferenceOpenHashMap;
 import it.unimi.dsi.fastutil.objects.ObjectArrayFIFOQueue;
 import net.minecraft.world.entity.player.Player;
 
@@ -14,10 +14,10 @@ final class ClientRoamingSession {
     private final Player player;
     private final boolean localPlayer;
     private final Runnable reloadModel;
-    private final Int2ReferenceOpenHashMap<RemoteStorage> storage =
-            new Int2ReferenceOpenHashMap<>(8);
+    private final Long2ReferenceOpenHashMap<RemoteStorage> storage =
+            new Long2ReferenceOpenHashMap<>(8);
 
-    private int currentHash;
+    private long currentHash;
     private Struct currentStruct;
 
     ClientRoamingSession(Player player, boolean localPlayer, Runnable reloadModel) {
@@ -30,7 +30,7 @@ final class ClientRoamingSession {
         return currentStruct;
     }
 
-    void modelLoaded(int roamingHash) {
+    void modelLoaded(long roamingHash) {
         currentHash = roamingHash;
     }
 
@@ -39,7 +39,7 @@ final class ClientRoamingSession {
     }
 
     /** The roaming namespace of the currently applied model, or null before one is loaded. */
-    Integer currentRoamingKey() {
+    Long currentRoamingKey() {
         return currentStruct == null ? null : currentHash;
     }
 
@@ -58,7 +58,7 @@ final class ClientRoamingSession {
         currentStruct = null;
     }
 
-    void resetFromServer(int roamingHash, Int2FloatOpenHashMap variables) {
+    void resetFromServer(long roamingHash, Int2FloatOpenHashMap variables) {
         var remote = storage.computeIfAbsent(roamingHash, ignored -> new RemoteStorage());
         if (localPlayer && remote.variables != null) {
             return;
@@ -76,7 +76,7 @@ final class ClientRoamingSession {
         }
     }
 
-    boolean hasStorage(int roamingHash) {
+    boolean hasStorage(long roamingHash) {
         return storage.containsKey(roamingHash);
     }
 
@@ -85,7 +85,7 @@ final class ClientRoamingSession {
         currentStruct = null;
     }
 
-    void updateRemote(int roamingHash, Int2FloatMap variables) {
+    void updateRemote(long roamingHash, Int2FloatMap variables) {
         // The server also sends replay compatibility updates to LocalPlayer; discard them in normal play.
         if (localPlayer || variables.isEmpty()) {
             return;
@@ -106,10 +106,10 @@ final class ClientRoamingSession {
             return;
         }
         var changes = local.popChanges();
-        updateVehicle(changes.modelHashShort, changes.variables);
+        updateVehicle(changes.modelKey, changes.variables);
     }
 
-    PlayerAnimatableCapability.RoamingSnapshot snapshot(int authoritativeHash) {
+    PlayerAnimatableCapability.RoamingSnapshot snapshot(long authoritativeHash) {
         if (authoritativeHash == currentHash && currentStruct instanceof LocalRoamingStruct local) {
             return new PlayerAnimatableCapability.RoamingSnapshot(authoritativeHash, local.snapshotValues());
         }
@@ -125,7 +125,7 @@ final class ClientRoamingSession {
         source.currentStruct = null;
     }
 
-    private void updateVehicle(int roamingHash, Int2FloatMap variables) {
+    private void updateVehicle(long roamingHash, Int2FloatMap variables) {
         if (roamingHash != currentHash || player.getVehicle() == null
                 || player.getVehicle().getFirstPassenger() != player) {
             return;
