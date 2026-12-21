@@ -102,6 +102,9 @@ public class KineticBinding extends ContextBinding {
 
         entityVar("input_vertical", MoveInputVariable::getVertical);
         entityVar("input_horizontal", MoveInputVariable::getHorizontal);
+        // 由逐 tick 位移推算的移动轴：远端玩家不再依赖服务端可能陈旧的 xxa/zza。
+        entityVar("move_forward", MoveInputVariable::getVertical);
+        entityVar("move_strafe", MoveInputVariable::getHorizontal);
         entityVar("person_view", PersonView::getPersonView);
         entityVar("rendering_in_paperdoll", ctx -> ctx.animationEvent().getRenderContext().paperDoll());
         entityVar("rendering_in_inventory", PersonView::isInInventory);
