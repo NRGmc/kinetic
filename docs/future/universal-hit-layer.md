@@ -1,8 +1,8 @@
 # 普适命中层设计
 
-> 本文保留逐轮调查记录，其中“当前”状态只对各节记录的历史轮次有效。现行命中入口和支持边界以[投射物玩家命中形状](../architecture/integration/projectile-hit-detection.md)、[TaCZ 命中架构](../architecture/integration/tacz-hit-detection.md)及[交接文档](HANDOVER.md)为准。
+> 本文保留逐轮调查记录，其中“当前”状态只对各节记录的历史轮次有效。现行命中入口和支持边界以[投射物玩家命中形状](../architecture/integration/projectile-hit-detection.md)、[TaCZ 命中架构](../architecture/integration/tacz-hit-detection.md)及[新 agent 交接入口](../HANDOVER.md)为准。
 
-目标：让玩家受击形状覆盖经过 Minecraft `ProjectileUtil` 共用实体命中入口的原版与模组投射物，并为确认使用独立实体查询的模组添加专项适配。当前专项入口包括 TaCZ `1.2.0-hotfix` 与 LR `0.4.4`，版本、验证及失败回退以对应架构页和[交接文档](HANDOVER.md)为准。其他自有命中 API 仍须逐项核实。近战继续保留原版逻辑。
+目标：让玩家受击形状覆盖经过 Minecraft `ProjectileUtil` 共用实体命中入口的原版与模组投射物，并为确认使用独立实体查询的模组添加专项适配。当前专项入口包括 TaCZ `1.2.0-hotfix` 与 LR `0.4.4`，版本、验证及失败回退以对应架构页和[交接入口](../HANDOVER.md)为准。其他自有命中 API 仍须逐项核实。产品契约仍要求近战保留原版逻辑；当前实现是否越界见交接 D-02。
 
 ## 一、命中的三条路径
 
@@ -59,7 +59,7 @@ for (Entity e : level.getEntities(shooter, box, filter)) {
 ## 四、性能
 
 `getEntityHitResult` 在服务端每次投射物 tick 调用一次，候选通常 0–3 个实体。
-只对 `Player` 使用模型形状。当前实现先把线段逆变换到实体局部空间，再由 `HitRig` 内部的整组形状 bounds 做保守早退；不得用玩家物理 AABB 拒绝伸出箱外的站姿头顶或卧姿端点。历史性能记录不代表当前实现的性能结论，现行测试口径见[交接文档](HANDOVER.md)。
+只对 `Player` 使用模型形状。当前实现先把线段逆变换到实体局部空间，再由 `HitRig` 内部的整组形状 bounds 做保守早退；不得用玩家物理 AABB 拒绝伸出箱外的站姿头顶或卧姿端点。历史性能记录不代表当前实现的性能结论，现行测试口径见[交接入口](../HANDOVER.md)。
 
 ## 五、验证
 

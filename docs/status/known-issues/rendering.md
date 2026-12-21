@@ -6,7 +6,7 @@
 
 - 透明排序只覆盖单次模型 draw；跨实体、跨模型和跨 draw 的次序仍由上层决定。Iris shadow 不执行透明排序。
 - PBR 效果依赖 Iris 版本、shader pack 和 companion texture 接入，不能仅凭 baked tangent 存在保证一致。
-- 当前实际接通的骨骼附着点 layer 只有右手持物；副手、头部、鞘翅、肩部和背包等仍未进入完整主链，第一人称手臂与背景入口也未迁移完成。
+- 双手物品、披风、鞘翅、肩宠和头部 layer 已注册，背包也可选注册，但逐层视觉和模组组合尚未形成完整验收。普通副手非枪/非 SlashBlade 分支当前错误地传入 `mainHandItem`、右手 display context 与 RIGHT arm，存在重画主手而不画副手的参数错误；第一人称 KINETIC 手臂与背景入口仍未迁移完成。
 
 ## 正确性与失败处理
 

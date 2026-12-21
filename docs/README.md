@@ -2,6 +2,7 @@
 
 ## 文档目录
 
+- [新对话 / 新 agent 交接入口](HANDOVER.md)：当前工作区的操作性快照、问题分级和首轮验证；不是产品或架构 Root Authority。
 - [构建指南](build.md)：配置本地 native 库、运行开发客户端和构建最终 JAR。
 - [迁移概览](migration-overview.md)：旧版架构困境、迁移方向与当前进度。
 - [术语表](glossary.md) / [文档政策](governance/documentation-policy.md)：统一名称与信息取舍规则。

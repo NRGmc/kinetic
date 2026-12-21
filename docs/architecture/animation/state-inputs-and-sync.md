@@ -40,7 +40,7 @@ Roaming 是模型作用域内、可跨帧和 controller 使用的一组 float �
 - 远端玩家、投射物与载具使用 consumer role，本地脚本不能写入。FULL/DELTA 先校验字段名与有限值再替换或合并，失败不产生部分更新；vehicle 变更会被转发给乘客。
 - 模型上下文改变时重新绑定对应 struct；报告机会、真实 FULL baseline 与 best-effort 失败边界由[玩家状态与控制](../network/player-state.md)定义。
 
-Roaming 当前没有删除语义，也不能作为可靠事件队列。短键碰撞与真正 Forge 双端收敛仍有缺口，见[动画已知问题](../../status/known-issues/animation.md)。
+Roaming 的 FULL 通过 reset/replace 移除快照中缺席的变量；DELTA 仅 merge，没有单变量 tombstone/删除。本地 API 删除入口与 FULL 触发时机不能由这两种 wire 语义自动推定。Roaming 也不能作为可靠事件队列；短键碰撞、超容量报告与真正 Forge 双端收敛仍有缺口，见[动画已知问题](../../status/known-issues/animation.md)。
 
 ## `kinetic.sync`
 

@@ -60,7 +60,7 @@
 ## Molang 与同步
 
 - 模型内 Molang 已回到本地解释器直接执行 source：加载与绑定会解析 execution-bearing 字段，求值在渲染路径上逐次进行。现在有一个动态 `query.life_time` binding 的解析/求值语义测试及 opt-in 微基准；本机合成样例约 24 ns / 32 B 每次 evaluate、2.3 μs / 1.1 KB 每次 parse。它不代表真实模型函数、完整 `MolangContext` 或 controller 总成本；表达式复杂度上限、生产热路径分布与 tick/render 影响仍未测量，Minecraft/Forge world 层也没有端到端验证。
-- Roaming 的 full 与 delta 已由玩家状态报告路径携带并在消费端按协议验证，但网络 inactive storage 仍按模型派生的 32-bit 短键分组，短键碰撞和协议无变量删除语义仍未解决。
+- Roaming 的 full 与 delta 已由玩家状态报告路径携带并在消费端按协议验证，但网络 inactive storage 仍按模型派生的 32-bit 短键分组，短键碰撞未解决。FULL 以 reset/replace 删除快照缺省项，DELTA 仅 merge、没有单变量 tombstone；不能笼统写成两者都无删除效果。`LocalRoamingStruct` 超过 64 名称后仍写 values、只停止记录 changes，而 `LocalPlayerStateReporter` 在完整 snapshot 采样时对 `size>64` 抛出 `IllegalArgumentException`，现有 ClientProtocolGateway/ClientTickEvent 未捕获；这是可中断客户端 tick/报告链的源码异常路径，最终进程影响尚未运行验证。
 - `kinetic.sync` 只携带有限 F32 参数并把参数个数限制为 16，没有目标 identity、独立频率限制，按设计也没有 sequence、ACK、重放或持久化。实体缺失、generation/model 不一致或会话变化时事件会丢失，真实双端 relay/disconnect 路径尚未验证。
 
 ## 联动与验证

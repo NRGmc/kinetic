@@ -27,6 +27,7 @@
 
 ## 文档
 
+- **[新对话 / 新 agent 交接入口](docs/HANDOVER.md)**：当前工作区、源码阅读方法、完整风险清单和验证命令；操作性快照，不替代产品契约与源码。
 - [完整索引](docs/README.md)
 - [构建指南](docs/build.md)
 - [术语表](docs/glossary.md) / [文档政策](docs/governance/documentation-policy.md)
