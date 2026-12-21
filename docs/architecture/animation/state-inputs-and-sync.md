@@ -13,6 +13,8 @@
 | 模型资源 | animation、controller、用户函数、config form 与骨骼绑定 | 加载期解析出的 `IValue` AST 与 binding 句柄；不携带 Minecraft object 或 JVM artifact |
 | 兼容适配 | 可选模组的动作、装备、载具或相机状态 | 主线仍有若干直接接线，但大量联动未迁入；既有接线也未统一改造和验收 |
 
+`KineticBinding` 另外提供由逐 tick 水平位移和视图偏航推算的 `kinetic.move_forward` / `kinetic.move_strafe`（并保留旧名 `input_vertical` / `input_horizontal`），用于远端玩家近似移动输入；服务端 `kinetic.xxa/yya/zza` 仍来自 `ServerPlayer` 轴值，徒步时不可作为真实输入。
+
 `LocalPlayer` 和 `RemotePlayer` 的数据来源不同，但进入 controller 前应归一为明确的逻辑输入。当前查询仍散布在运行时并直接读取 live 对象，尚未形成统一快照，见[实体与帧状态](entity-and-frame-state.md)。
 
 ## 状态与事件
@@ -35,12 +37,12 @@ Roaming 随 PlayerState FULL/DELTA 的到达机会累积；消息没有 revision
 
 Roaming 是模型作用域内、可跨帧和 controller 使用的一组 float 变量，通过 `v.roaming` 暴露给 Molang。加载期为每个 target 解析出 struct 定义，entity 侧持有对应的 `LocalRoamingStruct`／`RemoteRoamingStruct` 实例状态。
 
-- `ClientRoamingSession` 按模型派生的 32-bit `modelHash` 保存网络投影与当前 struct；`LocalRoamingStruct` 记录本地写入并置 dirty，`RemoteRoamingStruct` 承载远端／投射物／载具值。
+- `ClientRoamingSession` 按模型派生的 64-bit `modelHash`（`Hash256` 前 8 字节；wire 为 `fixed64 model_key`）保存网络投影与当前 struct；`LocalRoamingStruct` 记录本地写入并置 dirty，`RemoteRoamingStruct` 承载远端／投射物／载具值。
 - `LocalPlayer` 使用 producer role：roaming 赋值直接写 struct 并置 dirty，`flushLocalChanges()` 取出变更并更新本地载具投影；正式的上行 PlayerState FULL/DELTA reporter 在下一次合资格机会采样当前 struct。服务端 FULL 以 reset/replace 语义覆盖，DELTA 以 merge 语义并入。
 - 远端玩家、投射物与载具使用 consumer role，本地脚本不能写入。FULL/DELTA 先校验字段名与有限值再替换或合并，失败不产生部分更新；vehicle 变更会被转发给乘客。
 - 模型上下文改变时重新绑定对应 struct；报告机会、真实 FULL baseline 与 best-effort 失败边界由[玩家状态与控制](../network/player-state.md)定义。
 
-Roaming 的 FULL 通过 reset/replace 移除快照中缺席的变量；DELTA 仅 merge，没有单变量 tombstone/删除。本地 API 删除入口与 FULL 触发时机不能由这两种 wire 语义自动推定。Roaming 也不能作为可靠事件队列；短键碰撞、超容量报告与真正 Forge 双端收敛仍有缺口，见[动画已知问题](../../status/known-issues/animation.md)。
+Roaming 的 FULL 通过 reset/replace 移除快照中缺席的变量；DELTA 仅 merge，没有单变量 tombstone/删除。单变量删除按产品裁决明确不支持：`PlayerAnimatableCapability.clearRoamingVars()` 只清整个命名空间，模型重置时调用；需要删除时使用整命名空间重置或改用其他机制。Roaming 也不能作为可靠事件队列；64-bit 模型键只消除了旧 32-bit 短键碰撞，超容量报告与真正 Forge 双端收敛仍有缺口，见[动画已知问题](../../status/known-issues/animation.md)。
 
 ## `kinetic.sync`
 

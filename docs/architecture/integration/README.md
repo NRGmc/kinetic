@@ -30,7 +30,7 @@
 
 在 `GeoReplacedEntityRenderer` 的玩家主路径，`RenderModelEvent` 位于有效 `ModelState` 的模型提交前；取消只跳过该处默认模型 render。`RenderLayerEvent` 则包围默认 layer 遍历。两者按各自触发窗口使用，不能把取消其中一个解释为回滚已完成的动画、资源取得或所有 Minecraft 绘制。它们携带的 `PoseStack`、buffer 和 `GeoRenderData` 属于本次 draw，不供异步长期持有。
 
-`RegisterRenderStateModifierEvent` / `RenderStateModifier.apply()` 还不能作为已接通入口使用，具体接线缺口见[渲染问题](../../status/known-issues/rendering.md#扩展接线)。规划中的公共适配能力仍由[联动方向](../../future/mod-animation-integration.md)承载；已有声明不构成稳定公共 API 承诺。
+`RegisterRenderStateModifierEvent` / `RenderStateModifier.apply()` 还不能作为已接通入口使用，已明确标为未接线且不构成公共 API 承诺，具体缺口见[渲染问题](../../status/known-issues/rendering.md#扩展接线)。规划中的公共适配能力仍由[联动方向](../../future/mod-animation-integration.md)承载。
 
 ## 扩展兼容检查与注册
 

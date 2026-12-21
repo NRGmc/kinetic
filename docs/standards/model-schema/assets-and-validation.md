@@ -61,6 +61,8 @@ GeoModel 作为 ModelData map value 中的 bytes 二次编码；GeoModel 的 `cu
 
 `GeoProperties` 描述纹理参考宽高；实际 texture blob 尺寸仍以 Image descriptor 为准。Consumer 不得在数组长度、索引或 hierarchy 非法时自行修复模型。
 
+Raw 源的 `visible_bounds_width`、`visible_bounds_height` 与 `visible_bounds_offset` 不属于当前 Model Schema；转换器读取后显式丢弃，不写入当前模型、不生成 warning，也不参与渲染、剔除或相机范围计算。当前没有 consumer 依赖这三项；若未来要赋予语义，必须使用新的 schema version 与显式字段，不能重新解释既有模型。
+
 ## Animation 与 controller
 
 Wire 见 [Animation Proto](proto/asset/model/data/animation.proto) 和 [Controller Proto](proto/asset/model/data/animation_controller.proto)。

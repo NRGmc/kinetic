@@ -1,6 +1,6 @@
 # 当前网络协议
 
-当前应用与 Forge transport version 均为 `0.4.0-unstable`。全部消息使用统一的 `kinetic.network` Proto package；入口为 [model session](proto/network/model_session.proto)、[common](proto/network/common.proto)、[player state](proto/network/player_state.proto)、[control](proto/network/control.proto) 与 [Minecraft state](proto/network/minecraft_state.proto)。Proto package 不替代 transport version。当前或对端 transport qualifier 大小写不敏感地包含 `unstable`、`dev` 或 `snapshot` 时，兼容判断要求两个完整原始版本字符串严格相等；两侧均不含这些标记时才委托 protocol 的稳定版策略，当前该策略仍为 exact。
+当前应用与 Forge transport version 均为 `0.5.0-unstable`。全部消息使用统一的 `kinetic.network` Proto package；入口为 [model session](proto/network/model_session.proto)、[common](proto/network/common.proto)、[player state](proto/network/player_state.proto)、[control](proto/network/control.proto) 与 [Minecraft state](proto/network/minecraft_state.proto)。Proto package 不替代 transport version。当前或对端 transport qualifier 大小写不敏感地包含 `unstable`、`dev` 或 `snapshot` 时，兼容判断要求两个完整原始版本字符串严格相等；两侧均不含这些标记时才委托 protocol 的稳定版策略，当前该策略仍为 exact。
 
 协议尚未冻结；client 与 server 必须来自同步构建。实现只保留当前 reader/writer，不协商、探测、双读或兼容 `0.2.0-unstable` wire。
 
@@ -155,4 +155,4 @@ Client 信任已连接 server 的业务选择，但仍把远端内容当作有�
 
 Remote catalog 可展示未授权 entry；metadata 要求当前 catalog membership，普通 chunk 与普通选择按当前 catalog、grants 和 `restricted_auth` 接纳。Admission 后撤权只阻止新请求，不改写 accepted transfer；产品边界见[model-authorization](../../product-decisions/decisions/model-authorization.md)。Server-private forced-selection 的当前行为与未决例外见[Catalog 同步](../../architecture/network/catalog-sync.md#selection-与-request-admission)。
 
-每个 client session 的首个已接纳 `PlayerStateReport` 必须是 FULL；同一 exact model session 保存这个真实 baseline，没有 baseline 的 DELTA 必须拒绝。DELTA 只修改出现字段，后续周期 FULL 是独立机会，不因先前失败立即重发。`PlayerStateReport`、`PlayerStateUpdate` 和 `StarredModelsSnapshot` 不携带 sequence/revision；本地提交与 peer 接纳分开解释，合法消息可以遗漏、重复、延迟或按不同到达顺序应用。发送、接收处理或广播失败都不得创建 ACK、重放、待发、失败恢复或回滚状态。`ModelId` 必须恰好 32 bytes。
+每个 client session 的首个已接纳 `PlayerStateReport` 必须是 FULL；同一 exact model session 保存这个真实 baseline，没有 baseline 的 DELTA 必须拒绝。DELTA 只修改出现字段，后续周期 FULL 是独立机会，不因先前失败立即重发。`PlayerStateReport`、`PlayerStateUpdate` 和 `StarredModelsSnapshot` 不携带 sequence/revision；本地提交与 peer 接纳分开解释，合法消息可以遗漏、重复、延迟或按不同到达顺序应用。发送、接收处理或广播失败都不得创建 ACK、重放、待发、失败恢复或回滚状态。`ModelId` 必须恰好 32 bytes。`RoamingState.model_key` 是模型哈希前 8 bytes 的 `fixed64` 前缀，只用于按模型分组漫游变量，不是安全身份；同一连接内 `PlayerStateReport`/`PlayerStateUpdate` 的 roaming 段必须与当前模型键一致。单变量删除没有 wire 语义：FULL 以 reset/replace 删除缺席项，DELTA 只 merge，不能把缺席当作删除。

@@ -88,8 +88,8 @@ Roaming 变量是跨玩家可见的模型自定义状态，所有权分三层：
 
 | 层 | Owner 与形态 |
 |---|---|
-| 服务端权威 | `ModelInfoCapability` 的 `RoamingVariableStore`，按 `roamingHash` 保存名称到 float 的值 |
-| 客户端会话 | `PlayerAnimatableCapability` 的 `ClientRoamingSession`，按 `roamingHash` 保存 `RemoteStorage`，并持有当前模型的 `currentStruct` |
+| 服务端权威 | `ModelInfoCapability` 的 `RoamingVariableStore`，按 64-bit `roamingHash` 保存名称到 float 的值 |
+| 客户端会话 | `PlayerAnimatableCapability` 的 `ClientRoamingSession`，按 64-bit `roamingHash` 保存 `RemoteStorage`，并持有当前模型的 `currentStruct` |
 | 模型可见结构 | 本地玩家是 `LocalRoamingStruct`（可写、记录变更），其他玩家与投射物/载具是 `RemoteRoamingStruct`（只读为主） |
 
 模型文本通过 `v.roaming.<name>` 读写它：每次推进动画前，玩家、投射物/载具与第一人称手臂分别调用 `AnimationProcessor.putRemoteStruct`，把 struct 写进 `MolangMemory` 的 scoped 存储（名字固定为 `roaming`）；写操作最终落到 `Struct.putProperty`，名称以 `StringPool` int 句柄索引。

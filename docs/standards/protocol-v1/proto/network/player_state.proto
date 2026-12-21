@@ -52,7 +52,7 @@ message AnimationState {
 }
 
 message RoamingState {
-  fixed32 model_key = 1;
+  fixed64 model_key = 1;
   repeated MolangVariable variables = 2;
 }
 

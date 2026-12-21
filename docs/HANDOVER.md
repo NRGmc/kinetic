@@ -41,7 +41,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 项目正在从旧版“C++ 同时拥有模型业务、同步、加密和渲染”的深耦合架构迁移到“**Java 拥有业务与权威状态，native 只提供可替换计算能力**”。背景和迁移理由见[迁移概览](migration-overview.md)，运行职责见[架构总览](architecture/README.md)与[运行模型](architecture/runtime-model.md)。
 
-当前不是稳定替代品：格式 `0.1.0-unstable`、协议 `0.4.0-unstable`，公开结构和缓存布局未冻结；模型列表 GUI、第一人称、附着 layer、部分模组联动等旧能力尚未完整恢复。
+当前不是稳定替代品：格式 `0.1.0-unstable`、协议 `0.5.0-unstable`，公开结构和缓存布局未冻结；模型列表 GUI、第一人称、附着 layer、部分模组联动等旧能力尚未完整恢复。
 
 ### 1.1 当前工作区事实
 
@@ -54,7 +54,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | Java | JDK 17，Gradle toolchain 固定 17 |
 | Gradle | wrapper 8.12；`org.gradle.daemon=false` |
 | 主 JAR | `build/libs/kinetic-3.0-dev-forge+mc1.20.1.jar` |
-| 主 JAR 基线校验 | 17,969,365 字节；SHA-256 `e37932e56b3b0fe092a4492e0b383fecd9404fd214a22a60ab1960a07a1e3155`（2026-12-21 本轮验证构建） |
+| 主 JAR 基线校验 | 17,969,633 字节；SHA-256 `a6da53e7318ef48dbc54add2f5949ff0b3c2ccffff35272245e4c5f04d2edd6a`（2026-12-21 本轮验证构建） |
 | 当前 native | 仓库仅跟踪预编译 `kinetic.dll` 和 `libkinetic.so`，没有 C++ 源文件 |
 | 独立附属模组 | `tacz-kinetic-addon/`，单独构建，不等于主模组能力 |
 | 休眠代码 | `todo/gun-lod/` 不在 source set，不编译、不打包 |
@@ -126,7 +126,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 | 验证 | 结果 | 能证明什么 |
 |---|---:|---|
-| 全量普通单元测试 | 1069 tests / 0 failures / 0 errors / 12 skipped | 已执行的 Java/fixture 分支；跳过项不是通过项 |
+| 全量普通单元测试 | 1072 tests / 0 failures / 0 errors / 12 skipped | 已执行的 Java/fixture 分支；跳过项不是通过项 |
 | `ragdollPhysicsTest` | 36 / 0 | 专用物理与离线视觉 fixture，不等于多人/GPU 验收 |
 | `processorTest` | 11 / 0 | 注解处理器相关测试 |
 | 无外部联动服务端自检 | `TOTAL=81 FAIL=0` | 基础专用服务器路径 |
@@ -149,18 +149,18 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 | ID | 类型 | 当前事实与影响 |
 |---|---|---|
-| D-01 | **[缺陷/阻塞：native 制品] legacy v3 产品导入被明确拒绝** | `ModelSourceDiscovery` 将带 BOM 的 v3 分类为 `LEGACY_ARCHIVE`，`ModelSourceResolver.resolve` 直接抛出不支持；生产 catalog 只注入 `RawModelImporter`。`LegacyModelImporter` 虽存在但无生产调用方，且 JNI `nImport/nRelease` 在仓库的 Linux `libkinetic.so` 中不存在（Windows `kinetic.dll` 含相关注册字符串）；本仓没有 native 源码。恢复接线需要上游提供含 legacy import 的跨平台 native 制品与可复现构建/真实语料，不能用类存在或 fixture 冒充产品恢复。 |
+| D-01 | **[缺陷/阻塞：跨平台 native 制品] legacy v3 产品导入被明确拒绝** | `ModelSourceDiscovery` 将带 BOM 的 v3 分类为 `LEGACY_ARCHIVE`，`ModelSourceResolver.resolve` 直接抛出不支持；生产 catalog 只注入 `RawModelImporter`，`LegacyModelImporter` 无生产调用方。native 源码已在 GitHub 定位：`456123739/YesSteveModel-Native` 含 `modules/legacy` 与 `modules/lib-jni/src/legacy` 的 `nImport/nRelease`，其 CI 只构建 Windows x64；`NRGmc/YesSteveModel-Native-fork` 当前 HEAD `83ac875` 已移除 legacy，父提交 `04b1491` 仍保留。源码 JNI 描述符为 `com/elfmcys/ysm/natives/...`，KINETIC 制品需 `com/kinetic/natives/...`（build.md 记载字符串改写流程）。当前 `kinetic.dll` 含 legacy 注册串，仓库 Linux `libkinetic.so` 不含 legacy 符号。恢复需要：恢复 legacy 源码并增加 Linux/Android native 构建与制品、按 KINETIC 包名改写描述符与 SONAME、用真实 v3 语料打开 resolver 并做 Java staging→catalog→load 端到端验证；这是 native 构建/制品条件，不是 Java 单侧可完成。 |
 | D-02 | **[已裁决并修复] 近战形状门控越界** | human 已裁决按产品 `DD.rendering-only-replacement` / `BC.visual-size-does-not-change-physics` 移除近战越界门控：已删除 `MeleeAttackMixin`、其 `kinetic.mixins.json` 注册与 `ProjectilePlayerHitQuery.meleeCovers`，近战恢复原版逻辑；相关自检/文档已同步。仍需真实客户端近战回归。 |
 | D-03 | **[已修复] `EntityModelData.isMoving` 比较符号错误** | 已改为 `Math.abs(limbSwingAmount) > threshold`（`EntityModelData.movingFromLimbSwing`），负速度回摆不再误判 moving；阈值边界与负值单测覆盖。`CtrlBinding.isMoving` 仍是独立实现。 |
 | D-04 | **[已修复] 骨骼自身隐藏与子节点隐藏被混写** | `BoneSnapshot.copyFrom` 的 `hidden` 改读 `bone.areCubesHidden()`，`childrenHidden` 保持 `areChildrenHidden()`；新增双通道独立性单测。 |
 | D-05 | **[已修复] `kinetic.bone_pivot_abs` 空实现** | `BoneAbsolutePivot` 现返回 `BoneView` 的模型空间 pivot 分量（模型像素单位，不叠加父级动画变换）；旧名称 `kinetic.bone_absolute_pivot` 已注册为同一函数。定向单测覆盖 pivot 分量与新旧注册名。 |
-| D-06 | **[文档冲突/语义缺口] raw visible bounds 被丢弃** | raw POJO 能读 `visible_bounds_width/height/offset`，但 `GeoBuilder.toProto` 只写 texture width/height，当前 `GeoProperties` 也只有纹理尺寸。现文档只写“offset 误写”不准确：源码表现为这些 visible bounds 未映射到当前模型。当前标准也未定义这些字段，尚不能据此断言具体作品视觉已损坏；需要产品语义裁决后再决定扩展表示或明确记录丢弃。 |
+| D-06 | **[已裁决：明确丢弃] raw visible bounds 被丢弃** | 用户裁决：不扩展当前模型表示，明确记录为 inert 输入。`GeometryDescription` 读取三字段但转换器不写入当前 `GeoProperties`/模型，无渲染、剔除或相机 consumer；已写入[资产与验证](standards/model-schema/assets-and-validation.md#geometry)、转换架构与格式已知问题。未来支持需新 schema version。 |
 | D-07 | **[已修复] TaCZ 单目标否决后丢掉后方非玩家目标** | `TaczHitResolver.single` 在原玩家命中被否决/过滤后，按 TaCZ 同样的候选盒、过滤与固定 AABB 窄相补查后方非玩家目标，并与玩家模型命中比较距离；TaCZ 自检新增“玩家在前、僵尸在后”场景。仍需真实枪击验收。 |
-| D-08 | **[缺口] RenderStateModifier 扩展只有声明没有生产接线** | `RegisterRenderStateModifierEvent` 和 `RenderStateModifier` 类型存在，但生产路径没有发布注册事件或调用 modifier。`@ParallelInvoke` 注解不能证明扩展生效。 |
-| D-09 | **[已记录 native 缺陷] 渲染失败会丢当前模型输出** | 当前已知 native 行为是 Extract 先使旧状态失效，失败后 `GeoModelState` 没有完整重试分支；native render 失败没有 `VertexConsumer` 或其他输出 fallback，本次模型无顶点。仓库没有 native 源码，修复需要上游源码/制品协同，不能靠改 Java 注释宣称解决。 |
-| D-10 | **[缺陷/协议语义不足] roaming 标识和 DELTA 删除语义不完整** | inactive storage 以模型派生 32-bit roaming hash 分组，存在碰撞混合风险；DELTA 仅 merge，没有单变量 tombstone/删除。FULL 则通过 reset/replace 移除快照中缺席的变量，不能给 FULL 再重复发明一套删除机制。还需单独核实本地 API 删除入口和 FULL 触发时机。 |
-| D-11 | **[部分修复/残余表现风险] 徒步玩家的服务端输入轴不是权威移动量** | MC 1.20.1 只在骑乘时发送 `ServerboundPlayerInputPacket`，徒步 `ServerPlayer.xxa/zza` 可保持 0。`CtrlBinding.run` 已改用 `MovementFacts`（本地读实体状态、远端读逐 tick 位移测量），但依赖 `kinetic.zza/xxa` 等输入轴的模型仍读服务端保存的旧轴值，可能错误；真正修复需客户端输入投影/协议语义设计。 |
-| D-12 | **[已知组合缺陷] 死亡相机在布娃娃接管让位时可能失效** | Real Camera 死亡绑定只在 KINETIC 确实接管尸体时切换；若提供方已摘掉玩家模型而 KINETIC 又因骨架/提取/距离让位，仍走玩家模型源，绑定会失败。当前没有完整回退源。 |
+| D-08 | **[已裁决：未接线不承诺] RenderStateModifier 扩展只有声明** | 用户裁决：先标为未接线、不承诺公共 API。类型与注册事件仍存在，生产路径不发布 `RegisterRenderStateModifierEvent`、不调用 `modifier.apply()`；Javadoc、接入架构与渲染已知问题已标注。`@ParallelInvoke("entity")` 不作为已接通证据。 |
+| D-09 | **[native 缺陷/阻塞：需重建制品] 渲染失败会丢当前模型输出** | Java `GeoModelState.extract()` 先 `invalidate()`，native extract 返回 false 后不重试；native render 失败没有 `VertexConsumer` fallback。native 源码在 `YesSteveModel-Native-fork`（`modules/gfx/src/renderer/model_state_impl.inc` 的 `ModelState::Extract` 开始时 `valid_ = false`，失败/异常路径不会恢复上一有效状态；`modules/lib-jni/src/render/model_state.cc` 暴露 `nExtract`）。修复需改 native 并重建/替换各平台制品（现有 CI 仅 Windows x64），不能靠改 Java 注释宣称解决。 |
+| D-10 | **[已修复] roaming 32-bit 短键碰撞；单变量删除明确不支持** | 按用户裁决：`Hash256.roamingHash()` 改为返回 `word0`（前 8 bytes，64-bit），`RoamingState.model_key` 由 `fixed32` 改为 `fixed64`；客户端/服务端存储、planner、reporter、服务器属性跟踪与测试全部改为 long 键，协议提升为 `0.5.0-unstable` 并同步标准/文档/golden。FULL 仍 reset/replace、DELTA 仅 merge；单变量删除不支持，只保留整命名空间 `clearRoamingVars()`。 |
+| D-11 | **[已按裁决新增位移移动轴] 徒步玩家的服务端输入轴不是权威移动量** | 按用户裁决：保留旧 `kinetic.xxa/yya/zza`（仍来自服务端 `ServerPlayer` 轴，徒步不可靠），新增 `kinetic.move_forward` / `kinetic.move_strafe` 由逐 tick 水平位移与视图偏航推算（旧名 `input_vertical` / `input_horizontal` 同源）；`CtrlBinding.run` 已用 `MovementFacts`。新变量只给方向分量，不还原真实输入幅度、跳跃或潜行；未新增协议字段。 |
+| D-12 | **[已按裁决使用短时保持] 死亡相机在布娃娃接管让位时可能失效** | 用户裁决：保留上一次有效绑定一小段时间。`RealCameraBindingInner` 已有 `HOLD_NANOS = 150_000_000L` 的 `recentOrEmpty()`：绑定源为空时按相机实体 UUID 与时间窗复用上一有效 `BindResult`，超时/换相机实体/持续失败交回 Real Camera 自身兜底；无更长静态回退源。已补源码护栏测试；真实 Ragdollified + Real Camera 客户端组合仍未实机验收。 |
 | D-13 | **[已修复] 箭端到端没有有效断言** | `arrowEndToEndChecks` 改用非致死 baseDamage=1、把箭放在猪体高度，断言命中后血量下降 3 点、目标存活且箭被移除；旧玩家夹具/未跑通注释已清理。只证明专用服务器猪受伤管线，不证明真实玩家伤害。 |
 | D-14 | **[已修复] 普通副手物品渲染参数** | `CustomPlayerItemInHandLayer` 的普通副手分支现传入 `offhandItem` 和 `HumanoidArm.LEFT`，display context 由 arm 推导为 `THIRD_PERSON_LEFT_HAND`；新增参数/源码回归。最终画面仍需实机确认。 |
 | D-15 | **[已修复] Curios worker 固定 false** | 异步更新在 `ThreadTools.submit` 前于渲染线程捕获不可变 `CuriosSnapshot`；三个装备查询在 worker 读取快照，渲染线程仍实时查询，无快照时失败关闭。新增快照匹配单测与源码护栏；真实 Curios + worker 组合仍需实机验收。 |
@@ -199,7 +199,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 | ID | 类型 | 问题或边界 |
 |---|---|---|
-| N-01 | [缺口] | 协议 `0.4.0-unstable` 只接受同步构建，没有旧 wire reader；真实旧版本 peer 拒绝未形成机器可判定验收。 |
+| N-01 | [缺口] | 协议 `0.5.0-unstable` 只接受同步构建，没有旧 wire reader；真实旧版本 peer 拒绝未形成机器可判定验收。 |
 | N-02 | [风险] | 真实 Forge 双端的 full/delta/resource/player-state、secondary-login 单 session、多人、重连、退出世界、no-channel、版本不匹配、迟到 fragment/state/entity/notice 组合未完整验证。unit/contract/thin host 不是 LAN frame oracle。 |
 | N-03 | [边界/风险] | 协议有意不提供 catalog revision、缺号检测或 resync；exact connection 能隔离重连前工作，但同一 active connection 内普通消息若发生残余乱序，较旧 collection view 是否可保留仍需实机确认。 |
 | N-04 | [缺口/清理] | preview/icon/cover 协议和浏览 GUI 已退役，但 `ServerAssetTransfers` presentation、`PreviewStore`、`ClientPreviewGenerator` 等内部实现仍在，部分仍由 bootstrap/client tick/export 使用；不能统称可安全删除的死代码，也不要重新启用旧协议 ID。 |
@@ -446,11 +446,11 @@ LR 自检还需 `KINETIC_LR_TEST_MAVEN` 指向包含 `test.local:lrtactical:0.4.
 ### 第一层：先解决权威冲突和明确错误
 
 - ~~human 仲裁 D-02 近战~~：已裁决移除门控，见 D-02 行。
-- D-01 仍阻塞：需要上游 native 源码/跨平台制品补齐 Linux `nImport/nRelease` 与可信 v3 语料后再恢复真实路由；或由 human 正式修改 v1/v2/v3 产品承诺。不能继续写“已接通”。
-- ~~D-21 的 64/65 名称测试与有界报告修复~~：已完成，64 上限拒绝新名称、报告链过滤限额，见 D-21/A-20。
-- ~~D-03、D-04、D-05 的定向测试与修复~~：已完成，见各行。D-06 raw visible bounds 仍未裁决：不能自行决定扩展表示或记录丢弃。
+- D-01 仍阻塞：native 源码已定位（原始仓库含 legacy，fork 当前头部已移除；CI 仅 Windows 且 Linux 制品无 legacy 入口），需要恢复 legacy 源码并产出跨平台制品、按 KINETIC 包名改写描述符，再用真实 v3 语料验证；不能继续写“已接通”。
+- ~~D-21 的 64/65 名称测试与有界报告修复~~：已完成，64 上限拒绝新名称、报告链过滤限额，见 D-21/A-20。D-10 已扩为 64-bit 模型键并明确单变量删除不支持。
+- ~~D-03、D-04、D-05 的定向测试与修复~~：已完成，见各行。D-06 已裁决明确丢弃 visible bounds，并写入兼容/标准文档。
 - ~~D-07 的“玩家在前、非玩家在后”回归与后继搜索~~：已完成，TaCZ 自检已加场景。
-- ~~D-14～D-20~~：已完成（副手、Curios worker 快照、自研布娃娃相机开关/头内裁剪/空贴图/合计预算、伤口 RenderType cull 缓存），见各行；真实客户端/GPU 组合仍未验收。
+- ~~D-14～D-20~~：已完成（副手、Curios worker 快照、自研布娃娃相机开关/头内裁剪/空贴图/合计预算、伤口 RenderType cull 缓存），见各行；真实客户端/GPU 组合仍未验收。D-08 已裁决标为未接线不承诺；D-11 已新增位移移动轴变量；D-12 使用现有 150 ms 最近有效绑定保持。
 
 ### 第二层：补最关键的端到端 oracle
 

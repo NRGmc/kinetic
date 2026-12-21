@@ -15,7 +15,7 @@
 | model render target / loaded render target | Model Schema 中按用途声明的目标 / 客户端结合纹理与行为资源装配、由 cache 和 lease 管理的运行时对象；均非 Minecraft framebuffer。 |
 | KINETIC `BakedModel` / `CubeGroup` | Native CPU renderer 的不可变烘焙结果，与 Minecraft 同名类型无关；后者是同一骨骼和逻辑分区内不可拆分的 SIMD 几何与调度单元。 |
 | serialized baked cache | `BakedModel` 的内部缓存表示，不是公开模型格式。 |
-| current protocol | 当前 `0.4.0-unstable` 的单字节 message tag、simple/full frame、typed collection publication、typed model distribution 与 gameplay 消息语义；Forge 是 transport adapter。 |
+| current protocol | 当前 `0.5.0-unstable` 的单字节 message tag、simple/full frame、typed collection publication、typed model distribution 与 gameplay 消息语义；Forge 是 transport adapter。 |
 | `SessionMode` / `ActiveSessionMode` | 用户选择策略 / 当前实际玩家状态权威；`AUTO` 只属于前者。 |
 | Game Server / Local Only | 当前游戏服权威 / 不建立远端玩家状态权威的模式。 |
 | exact Minecraft `Connection` | 一次具体远端 model/player-state session 的唯一路由与 retirement identity；wire 不再携带另一种 session identity，玩家 UUID 不能替代 exact connection。 |
@@ -37,7 +37,7 @@
 | Backend | 未来可独立部署的服务端，不是当前游戏服逻辑。 |
 | `EntityModelBinding` / `AnimatableEntity` / `AnimatedGeoModel` | 分别负责 render-target 绑定、`entity` 动画生命周期和 `BoneAttribute` 所有权。 |
 | `BoneAttribute` | Native 读取的逐骨骼记录；Java `AnimatedGeoModel` 持有布局等价的连续 attribute 数组。 |
-| Roaming | 通过 PlayerState 同步、按模型短键分组并暴露为 `v.roaming` 的持久 float 变量。 |
+| Roaming | 通过 PlayerState 同步、按模型派生的 64-bit 键分组并暴露为 `v.roaming` 的持久 float 变量；单变量删除不支持。 |
 | `kinetic.sync` | 触发模型 `sync` handler 的尽力而为瞬时事件，不是状态或骨骼同步。 |
 | `GeoModelState` / `GeoRenderData` | 前者拥有 canonical 或 mutable 的 native `ModelState` 与 Java locator mapping，并借用 native pose view；后者组合其借用视图和本次 draw metadata。 |
 | `ModelState` | Native extract 结果；共享 `BakedModel`，拥有 pose、可见骨骼索引、locator scratch 和 `RenderSchedule`；Java 借用其 view。 |

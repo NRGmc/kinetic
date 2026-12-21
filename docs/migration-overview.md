@@ -34,7 +34,7 @@ Native 能力层只保留压缩、hash、图像、archive、bake / extract / ren
 - raw capture、builtin/custom/auth local catalog、完整候选 reload、converted/remote storage、共享 resource lease 和 Cleaner 所有权已在 Java 接线；
 - Forge 游戏服模式已切换到唯一 `EventNetworkChannel` 路径，model session、远端 catalog、逐请求授权、按需资产分发、玩家/entity 状态与控制消息已接线；
 - Java 动画到 native bake / extract / render 的 CPU 渲染主链已接线；
-- legacy v1/v2 到当前容器的路径已接线；v3 加密容器的 `LegacyModelImporter` 实现仍存在，但当前生产 `ModelSourceResolver` 明确拒绝，仓库 Linux native 制品不含 legacy `nImport/nRelease` 且无 native 源码，不能算已接通（交接 D-01）。
+- legacy v1/v2 到当前容器的路径已接线；v3 加密容器的 `LegacyModelImporter` 实现仍存在，但当前生产 `ModelSourceResolver` 明确拒绝。上游 native 源码含 legacy 模块，但当前 fork 头部移除、现有 CI 只构建 Windows 且 Linux 制品不含 legacy 入口；不能算已接通（交接 D-01）。
 
 仍待完成：
 

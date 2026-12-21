@@ -47,7 +47,7 @@
   前调用 `CuriosCompat.captureSnapshot`），缺少当帧快照的非渲染线程调用仍失败关闭为 false。
   `CuriosApi` 返回的 `ItemStackHandler` 仍只在渲染线程访问；worker 路径目前只有源码护栏和快照
   匹配单测，真实 worker + Curios 装备组合尚未实机验收。
-- 远端徒步玩家的 `kinetic.xxa/yya/zza` 来自服务端 `ServerPlayer` 轴值，而 MC 1.20.1 只在骑乘时发送 `ServerboundPlayerInputPacket`，徒步轴值可保持 0；`CtrlBinding.run` 已改用 `MovementFacts`（本地实体状态/远端逐 tick 位移测量），但直接依赖这些输入轴的模型仍可能错误。
+- 远端徒步玩家的 `kinetic.xxa/yya/zza` 仍来自服务端 `ServerPlayer` 轴值，而 MC 1.20.1 只在骑乘时发送 `ServerboundPlayerInputPacket`，徒步轴值可保持 0；`CtrlBinding.run` 已改用 `MovementFacts`，并新增由逐 tick 位移与视图偏航推算的 `kinetic.move_forward` / `kinetic.move_strafe`（旧 `input_vertical` / `input_horizontal` 同源）。旧 `xxa/yya/zza` 保留但已知不可靠；新变量只给出方向分量、不还原真实输入幅度或跳跃/潜行状态。
 - 皮肤变体的失效驱动没有游戏内验证；反射订阅 Quick Skin 的 `InternalEventBus` 依赖对方公开字节码、但文档标为 internal 的 API，没有稳定性承诺，API 变动时静默降级为"每玩家判定一次"。当前只在"未安装 Quick Skin"分支执行过该反射路径。
 - 逐帧缓存的分配减少量（capability 查询约 46k 次/秒、locator scratch 约 34.5k 次/秒）来自改动测量，不是游戏内端到端性能验收；被拒绝的配置读取与皮肤解析缓存另有实测成本说明，见[实体与帧状态](../../architecture/animation/entity-and-frame-state.md#逐帧缓存与分配)。
 
@@ -62,7 +62,7 @@
 ## Molang 与同步
 
 - 模型内 Molang 已回到本地解释器直接执行 source：加载与绑定会解析 execution-bearing 字段，求值在渲染路径上逐次进行。现在有一个动态 `query.life_time` binding 的解析/求值语义测试及 opt-in 微基准；本机合成样例约 24 ns / 32 B 每次 evaluate、2.3 μs / 1.1 KB 每次 parse。它不代表真实模型函数、完整 `MolangContext` 或 controller 总成本；表达式复杂度上限、生产热路径分布与 tick/render 影响仍未测量，Minecraft/Forge world 层也没有端到端验证。
-- Roaming 的 full 与 delta 已由玩家状态报告路径携带并在消费端按协议验证，但网络 inactive storage 仍按模型派生的 32-bit 短键分组，短键碰撞未解决。FULL 以 reset/replace 删除快照缺省项，DELTA 仅 merge、没有单变量 tombstone；不能笼统写成两者都无删除效果。`LocalRoamingStruct` 超过 64 名称后仍写 values、只停止记录 changes，而 `LocalPlayerStateReporter` 在完整 snapshot 采样时对 `size>64` 抛出 `IllegalArgumentException`，现有 ClientProtocolGateway/ClientTickEvent 未捕获；这是可中断客户端 tick/报告链的源码异常路径，最终进程影响尚未运行验证。
+- Roaming 的 full 与 delta 已由玩家状态报告路径携带并在消费端按协议验证；模型键已从 32-bit 扩为 `Hash256` 前 8 字节的 64-bit `fixed64 model_key`（协议 `0.5.0-unstable`），旧短键碰撞问题已消除。FULL 以 reset/replace 删除快照缺省项，DELTA 仅 merge、没有单变量 tombstone；按产品裁决单变量删除不支持，只能整命名空间重置。`LocalRoamingStruct` 的 64 名称上限与报告链过滤已修（D-21）；真实客户端/双端收敛仍未实机验证。
 - `kinetic.sync` 只携带有限 F32 参数并把参数个数限制为 16，没有目标 identity、独立频率限制，按设计也没有 sequence、ACK、重放或持久化。实体缺失、generation/model 不一致或会话变化时事件会丢失，真实双端 relay/disconnect 路径尚未验证。
 
 ## 联动与验证

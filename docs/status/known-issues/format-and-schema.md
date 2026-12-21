@@ -7,7 +7,7 @@
 - Asset Container 与 Model Schema（当前均为 `0.1.0-unstable`）均缺跨实现 portable binary golden；当前 Java generic container 与 model profile 都使用该精确版本，同一实现自产自读不能证明标准版本互操作。
 - Canonicalizer profile 已覆盖冻结 capture、无符号 UTF-8 排序和 little-endian records，但仍缺跨 source adapter 的公开 golden。
 - Verification payload 的 hash/signLength 结构和精确 preamble 已接线；opaque `sign` 不提供作者、授权或抗篡改保证。固定字符串 ASCII、图像 payload 长度及 metadata 一致性仍有严格校验偏差。
-- raw 几何转换会误写 visible bounds offset，可能使转换后的模型范围信息错误。
+- raw 几何的 `visible_bounds_width/height/offset` 会被读取后明确丢弃：当前 schema 没有这些字段、没有 consumer，也不参与渲染/剔除/相机；这是产品裁决的 inert 输入边界，不是待修的 offset 误写。未来支持需新 schema version 与显式字段。
 - Model Schema 允许 unspecified 且无 thumbnail；Local Catalog 另按实际来源拒绝缺有效内嵌 preview 的 direct 成品，内部 raw/builtin/legacy 转换结果保留 schema 合法缺图。该来源矩阵已有 Java 局部测试，尚缺完整产品入口与跨平台媒体组合验收。
 
 ## Proto presence
@@ -21,7 +21,7 @@
 ## Codec、导入与平台
 
 - `ZTX` 是未冻结的私有图像格式；PNG、JPEG、WebP、AVIF 与各运行平台的 encode / decode 组合尚未系统验证。
-- legacy v1/v2 已接到 archive→raw→current 路径，raw/current 音频写出与重开有独立 fixture 自动化；真实语料中的 12 个文件已完成格式分类，但缺可信历史声音包装的 Java 端到端验证。v3 加密容器当前被生产 `ModelSourceResolver` 明确拒绝：`LegacyModelImporter` 只有实现与局部测试、无生产调用方，且仓库 Linux `libkinetic.so` 不含 legacy `nImport/nRelease`（Windows `kinetic.dll` 仅有相关字符串）；无 native 源码。历史 native 语料记录（185 个容器、inner version 1/4/9/15、778 个 sound field）只能作为上游历史证据，不能证明当前跨平台产品入口已履行 v3 承诺（交接 D-01）。
+- legacy v1/v2 已接到 archive→raw→current 路径，raw/current 音频写出与重开有独立 fixture 自动化；真实语料中的 12 个文件已完成格式分类，但缺可信历史声音包装的 Java 端到端验证。v3 加密容器当前被生产 `ModelSourceResolver` 明确拒绝：`LegacyModelImporter` 只有实现与局部测试、无生产调用方。上游 native 源码存在并含 legacy 模块，但当前 fork 头部已移除；现有 CI 只构建 Windows x64 且产物保留期短，Linux `libkinetic.so` 不含 legacy `nImport/nRelease`（Windows `kinetic.dll` 含注册串）。历史 native 语料记录（185 个容器、inner version 1/4/9/15、778 个 sound field）只能作为上游证据，恢复当前跨平台 v3 入口需先恢复源码与构建产物（交接 D-01）。
 - 当前代码在 MSVC 19.51 的 fresh Release source build 会在既有 GNU-style `asm volatile` 处失败。既有 Release binary 的 bake/JNI 聚焦测试可以证明被冻结制品的行为，但不能替代当前源码生成的新 native artifact。
 - Codec 与 archive 验证尚未覆盖全部产品平台；存在 native 构建目标或库文件不等于产品入口已经接通或验收。
 
