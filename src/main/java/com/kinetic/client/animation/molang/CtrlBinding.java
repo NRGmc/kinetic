@@ -1,6 +1,7 @@
 package com.kinetic.client.animation.molang;
 
 import com.kinetic.capability.PlayerAnimatableCapability;
+import com.kinetic.client.animation.MovementFacts;
 import com.kinetic.client.animation.Priority;
 import com.kinetic.client.animation.molang.functions.*;
 import com.kinetic.client.compat.backpack.sophisticated.SophisticatedCompat;
@@ -66,7 +67,10 @@ public class CtrlBinding extends ContextBinding {
         register("sneak", Priority.NORMAL, entity -> entity.onGround() && entity.getPose() == Pose.CROUCHING && isMoving(entity));
         register("sneaking", Priority.NORMAL, entity -> entity.onGround() && entity.getPose() == Pose.CROUCHING);
 
-        register("run", Priority.LOW, entity -> entity.onGround() && entity.isSprinting());
+        register("run", Priority.LOW, (IContext<LivingEntity> ctx) -> {
+            var entity = ctx.entity();
+            return entity.onGround() && MovementFacts.isSprinting(entity, ctx.animationEvent());
+        });
         register("walk", Priority.LOW, entity -> entity.onGround() && isMoving(entity));
 
         register("idle", Priority.LOWEST, entity -> true);
