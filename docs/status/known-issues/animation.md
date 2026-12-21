@@ -47,6 +47,7 @@
   前调用 `CuriosCompat.captureSnapshot`），缺少当帧快照的非渲染线程调用仍失败关闭为 false。
   `CuriosApi` 返回的 `ItemStackHandler` 仍只在渲染线程访问；worker 路径目前只有源码护栏和快照
   匹配单测，真实 worker + Curios 装备组合尚未实机验收。
+- 远端徒步玩家的 `kinetic.xxa/yya/zza` 来自服务端 `ServerPlayer` 轴值，而 MC 1.20.1 只在骑乘时发送 `ServerboundPlayerInputPacket`，徒步轴值可保持 0；`CtrlBinding.run` 已改用 `MovementFacts`（本地实体状态/远端逐 tick 位移测量），但直接依赖这些输入轴的模型仍可能错误。
 - 皮肤变体的失效驱动没有游戏内验证；反射订阅 Quick Skin 的 `InternalEventBus` 依赖对方公开字节码、但文档标为 internal 的 API，没有稳定性承诺，API 变动时静默降级为"每玩家判定一次"。当前只在"未安装 Quick Skin"分支执行过该反射路径。
 - 逐帧缓存的分配减少量（capability 查询约 46k 次/秒、locator scratch 约 34.5k 次/秒）来自改动测量，不是游戏内端到端性能验收；被拒绝的配置读取与皮肤解析缓存另有实测成本说明，见[实体与帧状态](../../architecture/animation/entity-and-frame-state.md#逐帧缓存与分配)。
 

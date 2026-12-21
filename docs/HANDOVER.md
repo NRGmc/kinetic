@@ -54,7 +54,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | Java | JDK 17，Gradle toolchain 固定 17 |
 | Gradle | wrapper 8.12；`org.gradle.daemon=false` |
 | 主 JAR | `build/libs/kinetic-3.0-dev-forge+mc1.20.1.jar` |
-| 主 JAR 基线校验 | 17,969,244 字节；SHA-256 `6bf308f6565a2e74684966afb834cd6d4a7940cb82dc7ae6a3ce9d0280199479`（2026-12-21 本轮验证构建） |
+| 主 JAR 基线校验 | 17,969,365 字节；SHA-256 `e37932e56b3b0fe092a4492e0b383fecd9404fd214a22a60ab1960a07a1e3155`（2026-12-21 本轮验证构建） |
 | 当前 native | 仓库仅跟踪预编译 `kinetic.dll` 和 `libkinetic.so`，没有 C++ 源文件 |
 | 独立附属模组 | `tacz-kinetic-addon/`，单独构建，不等于主模组能力 |
 | 休眠代码 | `todo/gun-lod/` 不在 source set，不编译、不打包 |
@@ -126,7 +126,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 | 验证 | 结果 | 能证明什么 |
 |---|---:|---|
-| 全量普通单元测试 | 1068 tests / 0 failures / 0 errors / 12 skipped | 已执行的 Java/fixture 分支；跳过项不是通过项 |
+| 全量普通单元测试 | 1069 tests / 0 failures / 0 errors / 12 skipped | 已执行的 Java/fixture 分支；跳过项不是通过项 |
 | `ragdollPhysicsTest` | 36 / 0 | 专用物理与离线视觉 fixture，不等于多人/GPU 验收 |
 | `processorTest` | 11 / 0 | 注解处理器相关测试 |
 | 无外部联动服务端自检 | `TOTAL=81 FAIL=0` | 基础专用服务器路径 |
@@ -159,7 +159,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | D-08 | **[缺口] RenderStateModifier 扩展只有声明没有生产接线** | `RegisterRenderStateModifierEvent` 和 `RenderStateModifier` 类型存在，但生产路径没有发布注册事件或调用 modifier。`@ParallelInvoke` 注解不能证明扩展生效。 |
 | D-09 | **[已记录 native 缺陷] 渲染失败会丢当前模型输出** | 当前已知 native 行为是 Extract 先使旧状态失效，失败后 `GeoModelState` 没有完整重试分支；native render 失败没有 `VertexConsumer` 或其他输出 fallback，本次模型无顶点。仓库没有 native 源码，修复需要上游源码/制品协同，不能靠改 Java 注释宣称解决。 |
 | D-10 | **[缺陷/协议语义不足] roaming 标识和 DELTA 删除语义不完整** | inactive storage 以模型派生 32-bit roaming hash 分组，存在碰撞混合风险；DELTA 仅 merge，没有单变量 tombstone/删除。FULL 则通过 reset/replace 移除快照中缺席的变量，不能给 FULL 再重复发明一套删除机制。还需单独核实本地 API 删除入口和 FULL 触发时机。 |
-| D-11 | **[已确认事实/残余表现风险] 徒步玩家的服务端输入轴不是权威移动量** | MC 1.20.1 只在骑乘时发送 `ServerboundPlayerInputPacket`，徒步 `ServerPlayer.xxa/zza` 可保持 0。主 Java 远端移动动画已改用逐 tick 位移，但 Molang `CtrlBinding` 的 `run` 仍直接读 `entity.isSprinting()`，依赖 `kinetic.zza` 等输入轴的模型仍可能错误。 |
+| D-11 | **[部分修复/残余表现风险] 徒步玩家的服务端输入轴不是权威移动量** | MC 1.20.1 只在骑乘时发送 `ServerboundPlayerInputPacket`，徒步 `ServerPlayer.xxa/zza` 可保持 0。`CtrlBinding.run` 已改用 `MovementFacts`（本地读实体状态、远端读逐 tick 位移测量），但依赖 `kinetic.zza/xxa` 等输入轴的模型仍读服务端保存的旧轴值，可能错误；真正修复需客户端输入投影/协议语义设计。 |
 | D-12 | **[已知组合缺陷] 死亡相机在布娃娃接管让位时可能失效** | Real Camera 死亡绑定只在 KINETIC 确实接管尸体时切换；若提供方已摘掉玩家模型而 KINETIC 又因骨架/提取/距离让位，仍走玩家模型源，绑定会失败。当前没有完整回退源。 |
 | D-13 | **[已修复] 箭端到端没有有效断言** | `arrowEndToEndChecks` 改用非致死 baseDamage=1、把箭放在猪体高度，断言命中后血量下降 3 点、目标存活且箭被移除；旧玩家夹具/未跑通注释已清理。只证明专用服务器猪受伤管线，不证明真实玩家伤害。 |
 | D-14 | **[已修复] 普通副手物品渲染参数** | `CustomPlayerItemInHandLayer` 的普通副手分支现传入 `offhandItem` 和 `HumanoidArm.LEFT`，display context 由 arm 推导为 `THIRD_PERSON_LEFT_HAND`；新增参数/源码回归。最终画面仍需实机确认。 |
