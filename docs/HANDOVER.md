@@ -151,8 +151,8 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 |---|---|---|
 | D-01 | **[缺陷/阻塞：native 制品] legacy v3 产品导入被明确拒绝** | `ModelSourceDiscovery` 将带 BOM 的 v3 分类为 `LEGACY_ARCHIVE`，`ModelSourceResolver.resolve` 直接抛出不支持；生产 catalog 只注入 `RawModelImporter`。`LegacyModelImporter` 虽存在但无生产调用方，且 JNI `nImport/nRelease` 在仓库的 Linux `libkinetic.so` 中不存在（Windows `kinetic.dll` 含相关注册字符串）；本仓没有 native 源码。恢复接线需要上游提供含 legacy import 的跨平台 native 制品与可复现构建/真实语料，不能用类存在或 fixture 冒充产品恢复。 |
 | D-02 | **[已裁决并修复] 近战形状门控越界** | human 已裁决按产品 `DD.rendering-only-replacement` / `BC.visual-size-does-not-change-physics` 移除近战越界门控：已删除 `MeleeAttackMixin`、其 `kinetic.mixins.json` 注册与 `ProjectilePlayerHitQuery.meleeCovers`，近战恢复原版逻辑；相关自检/文档已同步。仍需真实客户端近战回归。 |
-| D-03 | **[缺陷] `EntityModelData.isMoving` 比较符号错误** | `AnimatableEntity` 使用 `limbSwingAmount <= -threshold || limbSwingAmount <= threshold`，不是绝对值阈值判断；在当前正常阈值下，它会把绝大多数非高速状态都判为 moving，并影响依赖该字段的 coded controller。注意 `CtrlBinding.isMoving` 是另一份正确形态的实现，不能据此认定前者已修。 |
-| D-04 | **[缺陷] 骨骼自身隐藏与子节点隐藏被混写** | `BoneSnapshot.copyFrom` 同时用 `bone.areChildrenHidden()` 初始化 `hidden` 和 `childrenHidden`，自身可见性通道可能被子节点状态污染。需先核对 `BoneView` 的自身隐藏 getter 与 native 契约再修。 |
+| D-03 | **[已修复] `EntityModelData.isMoving` 比较符号错误** | 已改为 `Math.abs(limbSwingAmount) > threshold`（`EntityModelData.movingFromLimbSwing`），负速度回摆不再误判 moving；阈值边界与负值单测覆盖。`CtrlBinding.isMoving` 仍是独立实现。 |
+| D-04 | **[已修复] 骨骼自身隐藏与子节点隐藏被混写** | `BoneSnapshot.copyFrom` 的 `hidden` 改读 `bone.areCubesHidden()`，`childrenHidden` 保持 `areChildrenHidden()`；新增双通道独立性单测。 |
 | D-05 | **[已修复] `kinetic.bone_pivot_abs` 空实现** | `BoneAbsolutePivot` 现返回 `BoneView` 的模型空间 pivot 分量（模型像素单位，不叠加父级动画变换）；旧名称 `kinetic.bone_absolute_pivot` 已注册为同一函数。定向单测覆盖 pivot 分量与新旧注册名。 |
 | D-06 | **[文档冲突/语义缺口] raw visible bounds 被丢弃** | raw POJO 能读 `visible_bounds_width/height/offset`，但 `GeoBuilder.toProto` 只写 texture width/height，当前 `GeoProperties` 也只有纹理尺寸。现文档只写“offset 误写”不准确：源码表现为这些 visible bounds 未映射到当前模型。当前标准也未定义这些字段，尚不能据此断言具体作品视觉已损坏；需要产品语义裁决后再决定扩展表示或明确记录丢弃。 |
 | D-07 | **[已修复] TaCZ 单目标否决后丢掉后方非玩家目标** | `TaczHitResolver.single` 在原玩家命中被否决/过滤后，按 TaCZ 同样的候选盒、过滤与固定 AABB 窄相补查后方非玩家目标，并与玩家模型命中比较距离；TaCZ 自检新增“玩家在前、僵尸在后”场景。仍需真实枪击验收。 |
@@ -169,7 +169,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | D-18 | **[已修复] 自研布娃娃空贴图窗口** | `PlayerRagdollCapture.capture` 在贴图为空时拒绝接管，`materialize` 再次检查空贴图，不再隐藏活体渲染却画不出尸体；仅源码护栏/离线测试。 |
 | D-19 | **[已修复] 自研布娃娃 active 与 pending 未共享总上限** | 接纳与淘汰改为按 `INSTANCES.size()+PENDING.size()<MaxRagdolls` 合计计数；满员时先淘汰最远的已建/排队尸体，非本地新死亡保护本地死亡相机尸体；离线单测覆盖预算与淘汰辅助。 |
 | D-20 | **[已修复] 伤口 RenderType 缓存漏掉 cull 配置** | 缓存键改为 (texture, cull)，深度档分表；热切换 `CullBackFaces` 会得到对应裁剪状态的实例。新增缓存键单测与源码护栏。 |
-| D-21 | **[缺陷] 65+ roaming 名称会在客户端报告链抛出未捕获异常** | LocalRoamingStruct 超过 64 后仍写 values、只停止记录 changes；合资格报告机会采样完整 snapshot 时，`LocalPlayerStateReporter` 对 `size>64` 直接抛 `IllegalArgumentException`，外层 ClientProtocolGateway/ClientTickEvent 未捕获。除增量漏记外，这是可中断客户端 tick/报告链的已确认异常路径；最终是否导致游戏崩溃仍需运行验证。 |
+| D-21 | **[已修复] 65+ roaming 名称会在客户端报告链抛出未捕获异常** | `LocalRoamingStruct` 达到 64 个名称后拒绝新名称（不再写 values，也不漏记已有名称的变更），零值新名称仍会记录；`LocalPlayerStateReporter` 过滤空/超长名称与非有限值并截断到 64，不再抛异常。新增 64/65 名称与报告过滤单测并通过变异验证；真实客户端链未实机。 |
 
 ### 4.2 格式、Schema、legacy 与音频
 
