@@ -529,13 +529,33 @@ class PlayerRagdollPhysicsTest {
         assertEquals(-1, PlayerRagdollService.latestInstanceKey(instances, value -> value, 99));
     }
 
-    /** 排队数量有上限，但已建世界满员时仍要接纳新死亡，由创建时的 trim 淘汰最远尸体。 */
+    /** 已建世界与排队死亡合计计入同一个保留上限。 */
     @Test
-    void spawnBudgetAdmitsNewDeathsWhenTheWorldCapIsFull() {
-        assertTrue(PlayerRagdollService.hasSpawnBudget(0, 32, false));
-        assertTrue(PlayerRagdollService.hasSpawnBudget(31, 32, false));
-        assertFalse(PlayerRagdollService.hasSpawnBudget(32, 32, false));
-        assertTrue(PlayerRagdollService.hasSpawnBudget(32, 32, true));
+    void retainedBudgetCountsActiveAndPendingTogether() {
+        assertTrue(PlayerRagdollService.hasSpawnBudget(0, 0, 32));
+        assertTrue(PlayerRagdollService.hasSpawnBudget(31, 0, 32));
+        assertTrue(PlayerRagdollService.hasSpawnBudget(30, 1, 32));
+        assertFalse(PlayerRagdollService.hasSpawnBudget(32, 0, 32));
+        assertFalse(PlayerRagdollService.hasSpawnBudget(0, 32, 32));
+        assertFalse(PlayerRagdollService.hasSpawnBudget(31, 1, 32));
+    }
+
+    /** 相机进入头骨半径（实际距离平方 < 0.5²）时强制背面裁剪。 */
+    @Test
+    void cameraInsideHeadUsesTheLegacyHalfBlockRadius() {
+        float[] bodies = new float[PlayerRagdollRig.BODY_COUNT * 3];
+        bodies[2 * 3] = 1f;
+        bodies[2 * 3 + 1] = 2f;
+        bodies[2 * 3 + 2] = 3f;
+
+        assertTrue(PlayerRagdollService.cameraInsideHead(1.2, 2.1, 3.0, bodies));
+        assertFalse(PlayerRagdollService.cameraInsideHead(1.5, 2.0, 3.0, bodies));
+        assertFalse(PlayerRagdollService.cameraInsideHead(1.6, 2.0, 3.0, bodies));
+    }
+
+    @Test
+    void deathCameraBindingDefaultsOnWhenTheConfigIsUnavailable() {
+        assertTrue(PlayerRagdollService.deathCameraBindingEnabled());
     }
 
     /** 超额淘汰最远的尸体，但本地玩家死亡相机正在绑定的尸体受保护。 */

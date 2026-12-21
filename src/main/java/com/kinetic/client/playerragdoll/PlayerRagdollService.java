@@ -246,9 +246,11 @@ public final class PlayerRagdollService {
         if (PENDING.containsKey(player.getId())) {
             return null;
         }
-        // 接纳新死亡不因已建世界满员而拒绝：创建时由 trimToBudget 淘汰最远尸体，保持
-        // “新近死亡优先”的契约；排队数量另有上限，避免无限积累。
-        if (!hasSpawnBudget(PENDING.size(), maxRagdolls(), player.getId() == localId)) {
+        boolean local = player.getId() == localId;
+        // 已建世界与排队死亡共用同一个保留上限。满员时先淘汰最远尸体（非本地新死亡不会
+        // 淘汰本地玩家用于死亡相机的尸体）；只有没有任何可淘汰对象时才拒绝。
+        if (!hasSpawnBudget(INSTANCES.size(), PENDING.size(), maxRagdolls())
+                && !hasEvictionCandidate(localId, !local)) {
             return null;
         }
         PlayerRagdollCapture.Captured captured = PlayerRagdollCapture.capture(player);
@@ -264,6 +266,13 @@ public final class PlayerRagdollService {
                 Kinetic.LOGGER.debug("[player ragdoll] the model of {} has no player-ragdoll skeleton mapping; "
                         + "skipping", player.getName().getString());
                 return null;
+            }
+            while (!hasSpawnBudget(INSTANCES.size(), PENDING.size(), maxRagdolls())) {
+                var victim = findEvictionCandidate(localId, !local);
+                if (victim == null) {
+                    return null;
+                }
+                evict(victim);
             }
             return new PendingSpawn(player.getId(), player.getName().getString(), captured, rig,
                     (float) player.getX(), (float) player.getY(), (float) player.getZ(), player.yBodyRot,
@@ -299,6 +308,11 @@ public final class PlayerRagdollService {
 
     private static void materialize(PendingSpawn pending, long now) {
         var captured = pending.captured();
+        if (captured.texture() == null) {
+            Kinetic.LOGGER.debug("[player ragdoll] captured death of {} has no texture; "
+                    + "leaving the living/death render path", pending.playerName());
+            return;
+        }
         PlayerRagdollInstance instance = null;
         boolean handedOff = false;
         int instanceId = nextInstanceId++;
@@ -476,8 +490,60 @@ public final class PlayerRagdollService {
         }
     }
 
-    static boolean hasSpawnBudget(int pending, int max, boolean local) {
-        return local || pending < max;
+    static boolean hasSpawnBudget(int active, int pending, int max) {
+        return active + pending < max;
+    }
+
+    private record EvictionCandidate(int instanceId, int pendingEntityId, double distanceSq) {
+    }
+
+    private static boolean hasEvictionCandidate(int localId, boolean protectLocal) {
+        return findEvictionCandidate(localId, protectLocal) != null;
+    }
+
+    private static EvictionCandidate findEvictionCandidate(int localId, boolean protectLocal) {
+        var minecraft = Minecraft.getInstance();
+        Vec3 viewer = minecraft.player != null ? minecraft.player.position() : Vec3.ZERO;
+        int protectedInstance = protectLocal && localId >= 0
+                ? latestInstanceId(localId) : -1;
+        EvictionCandidate best = null;
+
+        for (var entry : INSTANCES.entrySet()) {
+            if (entry.getKey() == protectedInstance) {
+                continue;
+            }
+            float[] position = entry.getValue().bodyPositions();
+            double dx = position[0] - viewer.x;
+            double dy = position[1] - viewer.y;
+            double dz = position[2] - viewer.z;
+            double distanceSq = dx * dx + dy * dy + dz * dz;
+            if (best == null || distanceSq > best.distanceSq) {
+                best = new EvictionCandidate(entry.getKey(), -1, distanceSq);
+            }
+        }
+
+        for (var entry : PENDING.entrySet()) {
+            PendingSpawn pending = entry.getValue();
+            if (protectLocal && pending.entityId() == localId) {
+                continue;
+            }
+            double dx = pending.x() - viewer.x;
+            double dy = pending.y() - viewer.y;
+            double dz = pending.z() - viewer.z;
+            double distanceSq = dx * dx + dy * dy + dz * dz;
+            if (best == null || distanceSq > best.distanceSq) {
+                best = new EvictionCandidate(-1, pending.entityId(), distanceSq);
+            }
+        }
+        return best;
+    }
+
+    private static void evict(EvictionCandidate candidate) {
+        if (candidate.instanceId() >= 0) {
+            drop(candidate.instanceId());
+        } else {
+            PENDING.remove(candidate.pendingEntityId());
+        }
     }
 
     /** 排队尸体只补放死亡保护窗口之后、创建之前发生的爆炸。 */
@@ -593,7 +659,9 @@ public final class PlayerRagdollService {
                     instance.anchorZ() - camera.z);
             poseStack.scale(instance.widthScale(), instance.heightScale(), instance.widthScale());
 
-            boolean cull = ClientConfig.CULL_BACK_FACES.get();
+            boolean insideHead = cameraInsideHead(camera.x, camera.y, camera.z,
+                    instance.bodyPositions());
+            boolean cull = insideHead || ClientConfig.CULL_BACK_FACES.get();
             var renderType = IGeoRenderer.entityRenderType(texture,
                     renderState.hasTranslucentVertices(), cull);
             int packedLight = LevelRenderer.getLightColor(Minecraft.getInstance().level,
@@ -613,6 +681,18 @@ public final class PlayerRagdollService {
         }
     }
 
+    /** 与 legacy 路径同样的 0.5 格头部半径：相机进入头骨后强制裁剪，避免看到内壁。 */
+    static final double INSIDE_HEAD_RADIUS_SQ = 0.25;
+    private static final int HEAD_BODY = 2;
+
+    static boolean cameraInsideHead(double cameraX, double cameraY, double cameraZ,
+                                    float[] bodyPositions) {
+        double dx = cameraX - bodyPositions[HEAD_BODY * 3];
+        double dy = cameraY - bodyPositions[HEAD_BODY * 3 + 1];
+        double dz = cameraZ - bodyPositions[HEAD_BODY * 3 + 2];
+        return dx * dx + dy * dy + dz * dz < INSIDE_HEAD_RADIUS_SQ;
+    }
+
     /** 隐藏垂死玩家的 KINETIC 活体渲染（尸体已经由自研布娃娃接管）。 */
     private static void onRenderLiving(RenderLivingEvent.Pre<?, ?> event) {
         if (event.getEntity() instanceof Player player
@@ -625,6 +705,9 @@ public final class PlayerRagdollService {
 
     @Nullable
     public static RealCameraBindSource.Source bindSource(Player player, float partialTick) {
+        if (!deathCameraBindingEnabled()) {
+            return null;
+        }
         int instanceId = latestInstanceId(player.getId());
         var state = instanceId < 0 ? null : INSTANCES.get(instanceId);
         if (state == null) {
@@ -653,6 +736,14 @@ public final class PlayerRagdollService {
         return new RealCameraBindSource.Source(RealCameraBindSource.solverFor(geoModel), bones,
                 modelToWorld, normalToWorld, texture, state.modelId(),
                 interpolatedEntityPosition(player, partialTick));
+    }
+
+    static boolean deathCameraBindingEnabled() {
+        try {
+            return ClientConfig.REAL_CAMERA_DEATH_RAGDOLL.get();
+        } catch (RuntimeException ignored) {
+            return true;
+        }
     }
 
     private static Vec3 interpolatedEntityPosition(Player player, float partialTick) {

@@ -37,8 +37,15 @@ final class PlayerRagdollCapture {
             if (source == null || model == null) {
                 return null;
             }
+            ResourceLocation texture = resolveTexture(player, cap);
+            if (texture == null) {
+                // 没有可绘制贴图就不接管：否则实例会隐藏活体渲染，而 draw 又因贴图为空什么都不画。
+                Kinetic.LOGGER.debug("[player ragdoll] no drawable texture for {} at death; leaving the living render path",
+                        player.getName().getString());
+                return null;
+            }
             return new Captured(source, model.getBoneAttributes().clone(), cap.getWidthScale(),
-                    cap.getHeightScale(), resolveTexture(player, cap), cap.getModelId());
+                    cap.getHeightScale(), texture, cap.getModelId());
         } catch (RuntimeException failure) {
             Kinetic.LOGGER.warn("Failed to capture the KINETIC death pose of {} for player ragdoll physics",
                     player.getName().getString(), failure);
