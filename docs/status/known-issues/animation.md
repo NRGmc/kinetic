@@ -5,9 +5,9 @@
 ## TaCZ player projectile hit detection
 
 - TaCZ 命中链已在本地 `1.2.0-hotfix` 服务器自检中确认三个注入体应用：`TaczBulletSpawnMixin` 把子弹实体与 `startPos` 从半 tick 旧位置改到服务端当前眼位，修复移动射击从身体侧后方出弹；`TaczHitboxHistoryMixin` 在 `HitboxHelper.onPlayerTick` 末尾采集服务端姿态历史；`TaczEntityUtilMixin` 在 `findEntityOnPath` / `findEntitiesOnPath` 末尾用同一历史样本重算玩家模型命中。完整机制、候选余量和回退条件见 [TaCZ 命中架构](../../architecture/integration/tacz-hit-detection.md) 与 [BC.tacz-player-bullet-model-hitbox](../../product-decisions/decisions/visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox)。
-- 当前服务端自检为 `TOTAL=404 FAIL=0`（无 TaCZ 为 `TOTAL=81 FAIL=0`，临时安装 GD656Peek 时为 `TOTAL=405 FAIL=0`），覆盖静止缝隙否决、中心命中、多目标排序、真实位置差历史样本四向补命中、卧姿腿/头脚分区、三个 handler 的运行期反射存在性、枪械动画提供者注册、真实 TaCZ 子弹构造器在当前眼位生成且同步 `startPos`、九把真实枪械在站/走/跑/卧五种状态与内外层下的枪型归一/按枪 id 覆盖动画/真实 `EntityUtil` 命中，以及服务端 `PlayerHitboxOuterSkin` 在内外层之间切换与缓存刷新。自检使用 FakePlayer 与直接调用 `EntityUtil`，未走真实客户端开枪、命中回调和伤害结算；没有启动 Minecraft 客户端。
+- 当前服务端自检为 `TOTAL=405 FAIL=0`（无 TaCZ 为 `TOTAL=81 FAIL=0`；GD656Peek 本次未复跑，历史记录为 405），覆盖静止缝隙否决、中心命中、多目标排序、真实位置差历史样本四向补命中、卧姿腿/头脚分区、三个 handler 的运行期反射存在性、枪械动画提供者注册、真实 TaCZ 子弹构造器在当前眼位生成且同步 `startPos`、九把真实枪械在站/走/跑/卧五种状态与内外层下的枪型归一/按枪 id 覆盖动画/真实 `EntityUtil` 命中，以及服务端 `PlayerHitboxOuterSkin` 在内外层之间切换与缓存刷新。自检使用 FakePlayer 与直接调用 `EntityUtil`，未走真实客户端开枪、命中回调和伤害结算；没有启动 Minecraft 客户端。
 - 服务端姿态只使用内置 `misc/2_steve` 与 `misc/1_alex` 的 `main.animation.json` / `tac.animation.json`，支持站立（含头部转动、行走、疾跑、持枪叠加）和卧姿（含胸段随头部侧弯）。TaCZ 枪型按客户端规则归一（`pistol`/`rpg` 保留，其余 `rifle`），并按当前目标模型的内置资源决定是否采用 `tac:*$gunId` 具体枪覆盖动画；没有枪械索引时只按基础动画求值。潜行、骑乘、非内置模型、其他姿态与按枪 id 动画缺失走回退/枪型回退。开火/换弹帧的枪械动画不在服务端姿态范围，服务端仍使用 hold/aim/climbing 等非开火叠加入账，客户端开火帧可能与其不一致；非 TaCZ 枪械也不由 `TaczGunPoseProvider` 处理。动画是服务端按内置资源求值的近似几何，不读取客户端 GPU 骨骼或上传 hitbox；真实客户端逐枪视觉、伤害数值和不同枪械数据包仍未实机验收。
-- 已知边界：单目标路径在 TaCZ 原玩家命中被模型否决且没有其他玩家模型命中时返回 `null`，不会继续检查后方的非玩家 AABB 目标；候选余量按 `2 + min(16, 0.8 × ping)` 扩展，超过 `96` 个候选整发回退；headshot 使用模型 `HitPart.HEAD`，不复刻 TaCZ 的 `HeadShotAABBConfigRead` 头部配置。其他姿态与非玩家目标保持 TaCZ 原逻辑。
+- 单目标路径在 TaCZ 原玩家命中被模型否决后，会按 TaCZ 同样的候选盒、过滤与固定 AABB 窄相继续寻找同一线段后方的非玩家目标（D-07 已修）；候选余量按 `2 + min(16, 0.8 × ping)` 扩展，超过 `96` 个候选整发回退；headshot 使用模型 `HitPart.HEAD`，不复刻 TaCZ 的 `HeadShotAABBConfigRead` 头部配置。其他姿态与非玩家目标保持 TaCZ 原逻辑。
 
 ## 载具与披风
 
@@ -32,7 +32,7 @@
 - 头部 yaw / pitch 输入已经计算，但 coded head-bone 应用仍被禁用；第一人称手臂也使用独立且未完成的动画运行时，未共享完整 controller 进度。
 - 骨骼基准 snapshot 错误地以 `children_hidden` 初始化 `cubes_hidden`，两个可见性通道可能互相污染。
 - Controller 的旋转混合仍保留不完整的历史行为；当前 Schema 的 `State` 已没有 `blend_via_shortest_path` 字段（field 7 空置），reader 一律按 `false` 处理，因此该行为无法由模型表达。
-- 骨骼绝对轴心由 `kinetic.bone_pivot_abs` 提供；引用旧 `kinetic.bone_absolute_pivot` 名称的模型不会解析到该函数，依赖它的行为缺口仍存在。
+- 骨骼绝对轴心由 `kinetic.bone_pivot_abs` 提供，返回当前 `BoneView` 携带的模型空间 pivot 分量（模型像素单位，不叠加父级动画变换）；旧名称 `kinetic.bone_absolute_pivot` 已注册为同一函数。
 - Sound keyframe 与 controller-state sound effect 都能进入同一 `SoundInstanceManager`：无冒号名称解析当前 render target 的模型声音，有冒号名称继续播放 Minecraft `SoundEvent`。模型声音的内容与播放主链已有局部自动化覆盖，但真实 Forge world 的 once-only 触发、音量、OpenAL adoption、设备容量和停止时序仍未验收；`kinetic.play_sound` 使用相同路由。
 
 ## 求值频率与逐帧缓存
@@ -42,10 +42,11 @@
 - 跳跃弧线在第 12 个滞空 tick 交给 `fall`，落地仍由主控制器的 2 tick 起始过渡接回 `walk` / `run`；没有独立的落地缓冲片段，所以从很高的地方落地时"吸收"只靠这 2 tick 混合，未做逐帧落地压缩。
 - 跳跃弧线以"起跳瞬间等于步态某帧"为前提，但 `walk` / `run` 的首帧相位与玩家实际起步相位无关；接缝的最坏情况因此是步态其他相位与起跳帧之差，实测约 9°（行走）与 20°（疾跑），由 2 tick 过渡吸收。
 - 头部朝向刻意不纳入求值门禁：`CustomHumanoidEntity.codeAnimation` 每渲染帧重写 locator 旋转，因此高频转头不会被降频影响，但也没有独立的实机验证。
-- Curios 的装备查询（`hasAnyItemEquipped*`）现在只在渲染线程上执行；`CuriosApi` 返回的
-  `ItemStackHandler` 不是线程安全的，非渲染线程直接放弃判定（条件为 false）。动画求值当前走
-  `update -> tickAnimation -> predicate`、与渲染同线程，所以这道门对正常路径没有影响；
-  它防的是意外的跨线程调用，以及将来把求值挪到 worker 之后的情况。worker 路径没有实机验证。
+- Curios 的装备查询（`hasAnyItemEquipped*`）在渲染线程直接查询实时装备；动画 worker 查询只读
+  提交前捕获的不可变 `CuriosSnapshot`（`CustomEntity.beginAsyncUpdate` 在 `ThreadTools.submit`
+  前调用 `CuriosCompat.captureSnapshot`），缺少当帧快照的非渲染线程调用仍失败关闭为 false。
+  `CuriosApi` 返回的 `ItemStackHandler` 仍只在渲染线程访问；worker 路径目前只有源码护栏和快照
+  匹配单测，真实 worker + Curios 装备组合尚未实机验收。
 - 皮肤变体的失效驱动没有游戏内验证；反射订阅 Quick Skin 的 `InternalEventBus` 依赖对方公开字节码、但文档标为 internal 的 API，没有稳定性承诺，API 变动时静默降级为"每玩家判定一次"。当前只在"未安装 Quick Skin"分支执行过该反射路径。
 - 逐帧缓存的分配减少量（capability 查询约 46k 次/秒、locator scratch 约 34.5k 次/秒）来自改动测量，不是游戏内端到端性能验收；被拒绝的配置读取与皮肤解析缓存另有实测成本说明，见[实体与帧状态](../../architecture/animation/entity-and-frame-state.md#逐帧缓存与分配)。
 

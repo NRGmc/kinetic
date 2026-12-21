@@ -29,7 +29,7 @@
 - **样本帧**：目标与射手都是 `ServerPlayer` 且延迟修正开启时，按与 TaCZ 相同的 ping 下标取姿态样本，并核对 `HitboxHelper.getVelocity` 与 `getBoundingBox` 的对应值；不一致、样本缺失、目标骑乘或姿态不受支持时返回 `null`，保留 TaCZ 原结果。否则使用当前实时姿态。玩家目标的形状原点再施加与 TaCZ 相同的 `(ServerHitboxOffset − 5) × velocity` 平移。
 - **候选**：只查玩家候选，粗筛盒为子弹 AABB `expandTowards(deltaMovement)` 再膨胀 `2 + min(16, 0.8 × ping)` 格；超过 `96` 个候选时整发放弃接管。候选过滤镜像 TaCZ：`isPickable`、非旁观者、存活、排除射手/同载具、`EntityUtil.isBulletDamageIgnored`、`IGNORE_TEAM_FRIENDLY_FIRE` 队伍规则。
 - **求值**：用 `HitPoseFactory` 按同一历史样本生成逐立方体 `HitRig`，同一发内按玩家缓存；`raycastSample` 的命中点换算回世界坐标，命中分区决定 `EntityResult` 的 headshot 布尔值。动画/资源求值失败（rig 不可用）和“rig 正常但射线没打到”严格区分：前者整组回退 TaCZ 原结果，后者才删去该玩家的 AABB 命中。
-- **单目标**：原结果是玩家时用同一模型样本复核；模型确实未命中时返回其他更近的玩家模型命中或 `null`；原结果不存在时按模型命中最近者补入。原结果或候选不可用、候选超预算或任意异常都保留原结果。
+- **单目标**：原结果是玩家时用同一模型样本复核；模型确实未命中（或被过滤掉）时，按 TaCZ 同样的候选盒、过滤与固定 AABB 窄相补查同一线段后方的非玩家目标，并与其他更近的玩家模型命中比较距离；原结果不存在时按模型命中最近者补入。原结果或候选不可用、候选超预算或任意异常都保留原结果。
 - **多目标**：复制原表，逐项重算玩家并删掉模型未命中项，补入候选中的模型命中，保留非玩家项，再按命中距离对结果稳定排序；没有变化时返回原表，避免半改状态。
 - **开关**：`HitShapeToggle.disabled` 为真时两个注入点直接放行；诊断字符串只在 `HitShapeProbe.enabled` 时写入，异常按一次告警并保留 TaCZ 结果。
 
@@ -51,7 +51,7 @@ GD656Peek `0.1.1` 自己也有 TaCZ 兼容 Mixin：在 `EntityUtil.getHitResult`
 - **仅服务端状态**：形状是服务端按内置资产和玩家状态求值的近似动画几何，不是客户端 GPU 骨骼回读；客户端上传的骨骼矩阵或 hitbox 从不作为权威输入。真实客户端中每个枪械数据包/动画的视觉对应关系尚未实机逐帧验收。
 - **支持范围**：玩家目标且模型为内置 `2_steve`/`1_alex`、姿态为站姿（含头部转动、行走、疾跑、持枪叠加）或卧姿（`Pose.SWIMMING`、非游泳且非鞘翅飞行）。TaCZ 枪种均按上节规则归一，未知枪种不会单独触发不可用；没有枪械索引时只按基础动画求值，按枪 id 的覆盖动画仅在资源存在时采用。潜行、骑乘、游泳、鞘翅、其他姿态、非内置玩家模型以及形状/资源/动画求值失败仍沿用 TaCZ 原 AABB；这些姿态没有 KINETIC 形状保证。开火/换弹中的枪械动画不在服务端姿态范围，服务端仍以 hold/aim/climbing 非开火叠加入账。
 - **皮肤层配置**：`serverconfig` 的 `PlayerHitboxOuterSkin`（默认 `false`）选择内层皮肤形状；设为 `true` 时在内层基础上并入 Hat、Jacket、袖子、裤腿和 `UpBody` 外套副本，作为尺寸扩展（内层盒始终保留，内层命中仍有效，不要求先命中外层）。两种层分别缓存并随配置切换重建，手部的 `inflate` 不视为外层叠加层。
-- **单目标非玩家后继**：若 TaCZ 单目标原命中是玩家、模型复核未命中且没有其他玩家模型命中，本层返回 `null`，不会继续扫描同一 tick 后方的非玩家 AABB 目标；多目标路径不受此限制。
+- **单目标非玩家后继**：若 TaCZ 单目标原命中是玩家且模型复核未命中，本层补查同一线段后方的非玩家目标；非玩家仍沿用 TaCZ 的固定 AABB 与爆头分区，只补回被玩家目标否决一起丢掉的后继。
 - **候选余量**：为补回延迟期间移出 TaCZ 原粗筛的玩家，候选盒比 TaCZ 的 `inflate(1.0)` 多一个有界历史余量；非玩家目标仍使用 TaCZ 原 AABB，不因该余量获得模型形状。候选超过 `96` 个或余量超上限时保持保守回退。
 - **过滤器差异**：`AmmoConfig` 的伤害忽略和友伤配置按 TaCZ `EntityUtil` 当前字节码镜像；`TaczHitResolver` 对所有候选统一使用同载具排除，未逐一复刻 TaCZ 单/多目标在载具分支上的细微差异。
 - **分区**：headshot 由模型命中区域的 `HitPart.HEAD` 决定，不复用 TaCZ 按实体类型配置的 `HeadShotAABBConfigRead` 头部盒；非玩家目标完全沿用 TaCZ 分区与伤害流程。
@@ -60,7 +60,7 @@ GD656Peek `0.1.1` 自己也有 TaCZ 兼容 Mixin：在 `EntityUtil.getHitResult`
 
 ## 自检与证据
 
-`KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1` 的 Forge 专用服务器自检（TaCZ `1.2.0-hotfix`）当前为 `TOTAL=404 FAIL=0`。其中 TaCZ 段包括：
+`KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1` 的 Forge 专用服务器自检（TaCZ `1.2.0-hotfix`）当前为 `TOTAL=405 FAIL=0`。其中 TaCZ 段包括：
 
 - 四个运行期反射断言：`TaczBulletSpawnMixin`、`TaczHitboxHistoryMixin`、`TaczEntityUtilMixin` 的 handler 已合并到目标类，且枪械动画提供者已注册。
 - 真实持枪姿态：用真实 TaCZ 枪械索引与 `IGun` 枪弹栈覆盖 `m4a1`、`m1911`、`rpg7`、`hk_mp5a5`、`aa12`、`m700`、`m1866`、`m249`、`minigun` 九把枪，分别在站立、行走、奔跑、趴下、趴下移动下检查 `PlayerPoseHistory.live` 枪械动画、内/外层形状构建与真实 `EntityUtil.findEntityOnPath` 命中；断言命中不走 AABB 回退、外层帽檐带只在外层命中、历史样本保持同一动画。`smg`/`shotgun`/`sniper`/`dmr`/`mg` 必须归一为 `rifle`；`minigun` 必须选中 `tac:*$tacz:minigun` 覆盖动画而不是通用步枪姿势。
@@ -70,7 +70,7 @@ GD656Peek `0.1.1` 自己也有 TaCZ 兼容 Mixin：在 `EntityUtil.getHitResult`
 - 真实位置差构造的 ping=1 历史样本：三帧移动样本与 TaCZ `getVelocity`/`getBoundingBox` 一致，四个水平方向都能在历史样本位置补命中；不使用 `setDeltaMovement` 伪造速度。
 - 卧姿腿超出 AABB 的补命中、卧姿头端/脚端 `HEAD`/`BODY` 分区。
 
-单元测试覆盖 `HitPoseFactoryTest`（站姿/卧姿、头部转动、胸段侧弯、四向身体朝向、步态相位、旧顶/手臂/卧姿腿夹具、未知模型拒绝、全部 TaCZ 枪型归一及按枪 id 覆盖动画）和 `TaczBulletSpawnTest`（移动与左右平移起点）。全量单元测试为 `1048 tests / 0 failures / 0 errors / 12 skipped`；无 TaCZ 的同一服务器自检为 `TOTAL=81 FAIL=0`，日志确认跳过 TaCZ 断言且无类加载错误，验证可选依赖隔离；临时安装 GD656Peek 后为 `TOTAL=405 FAIL=0`。这些是可重复的离线/专用服务器结果，不是真实客户端开枪、伤害结算或 GPU 视觉验收；没有启动 Minecraft 客户端。
+单元测试覆盖 `HitPoseFactoryTest`（站姿/卧姿、头部转动、胸段侧弯、四向身体朝向、步态相位、旧顶/手臂/卧姿腿夹具、未知模型拒绝、全部 TaCZ 枪型归一及按枪 id 覆盖动画）和 `TaczBulletSpawnTest`（移动与左右平移起点）。全量单元测试为 `1068 tests / 0 failures / 0 errors / 12 skipped`；无 TaCZ 的同一服务器自检为 `TOTAL=81 FAIL=0`，日志确认跳过 TaCZ 断言且无类加载错误，验证可选依赖隔离；GD656Peek 本次未复跑（历史记录为 `TOTAL=405 FAIL=0`，当前基线增删检查后需重跑确认）。这些是可重复的离线/专用服务器结果，不是真实客户端开枪、伤害结算或 GPU 视觉验收；没有启动 Minecraft 客户端。
 
 ## 多帧动画受击箱审查图
 

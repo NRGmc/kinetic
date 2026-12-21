@@ -54,7 +54,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | Java | JDK 17，Gradle toolchain 固定 17 |
 | Gradle | wrapper 8.12；`org.gradle.daemon=false` |
 | 主 JAR | `build/libs/kinetic-3.0-dev-forge+mc1.20.1.jar` |
-| 主 JAR 基线校验 | 17,961,310 字节；SHA-256 `dec94d46df5fac1f746bf194fc3f5cd0e37d74d59b9c26c5de46e56abfbe00b5` |
+| 主 JAR 基线校验 | 17,969,244 字节；SHA-256 `6bf308f6565a2e74684966afb834cd6d4a7940cb82dc7ae6a3ce9d0280199479`（2026-12-21 本轮验证构建） |
 | 当前 native | 仓库仅跟踪预编译 `kinetic.dll` 和 `libkinetic.so`，没有 C++ 源文件 |
 | 独立附属模组 | `tacz-kinetic-addon/`，单独构建，不等于主模组能力 |
 | 休眠代码 | `todo/gun-lod/` 不在 source set，不编译、不打包 |
@@ -126,16 +126,16 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 | 验证 | 结果 | 能证明什么 |
 |---|---:|---|
-| 全量普通单元测试 | 1048 tests / 0 failures / 0 errors / 12 skipped | 已执行的 Java/fixture 分支；跳过项不是通过项 |
-| `ragdollPhysicsTest` | 34 / 0 | 专用物理与离线视觉 fixture，不等于多人/GPU 验收 |
+| 全量普通单元测试 | 1068 tests / 0 failures / 0 errors / 12 skipped | 已执行的 Java/fixture 分支；跳过项不是通过项 |
+| `ragdollPhysicsTest` | 36 / 0 | 专用物理与离线视觉 fixture，不等于多人/GPU 验收 |
 | `processorTest` | 11 / 0 | 注解处理器相关测试 |
 | 无外部联动服务端自检 | `TOTAL=81 FAIL=0` | 基础专用服务器路径 |
-| TaCZ 自检 | `TOTAL=404 FAIL=0` | Mixin、直接 EntityUtil、FakePlayer、姿态/形状等已写断言 |
-| TaCZ + 临时 GD656Peek | `TOTAL=405 FAIL=0` | 上述范围加 GD 服务端角度读取 |
+| TaCZ 自检 | `TOTAL=405 FAIL=0` | Mixin、直接 EntityUtil、FakePlayer、姿态/形状、玩家前/非玩家后等已写断言 |
+| TaCZ + 临时 GD656Peek | **本次未复跑**（历史 405） | 需在当前基线重跑确认 |
 | 构建 | 成功 | 当前 Java 资源和预编译 native 可打包 |
 | 文档检查 | `python3 docs/tools/check_docs.py` 通过 | 文档树自包含/链接规则，不证明事实正确 |
 
-**当前基线没有留下真实 Minecraft 客户端、双客户端 LAN、真实开枪/伤害、真实 GPU、长期联机、跨平台和公开发布验收的通过证据。** “自检 404/0”绝不等于“模组 404 项实机功能正常”。这与“没有客户端验证资产”不同：当前分支有 `.github/workflows/client-smoke.yml`，可用 Xvfb 真正启动 `runClient` 并检查窗口/OpenAL/崩溃，但启用条件和证据边界见 T-08。
+**当前基线没有留下真实 Minecraft 客户端、双客户端 LAN、真实开枪/伤害、真实 GPU、长期联机、跨平台和公开发布验收的通过证据。** “自检 405/0”绝不等于“模组 405 项实机功能正常”。这与“没有客户端验证资产”不同：当前分支有 `.github/workflows/client-smoke.yml`，可用 Xvfb 真正启动 `runClient` 并检查窗口/OpenAL/崩溃，但启用条件和证据边界见 T-08。
 
 现有支持矩阵见[支持状态](status/support-and-verification.md)（与本交接冲突处同时看 §5），逐轮历史见[验证台账](status/verification-ledger.md)。台账只有 §0 是当前汇总；后续条目是各次交付时的历史记录，不能把旧数字当现状。
 
@@ -149,26 +149,26 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 | ID | 类型 | 当前事实与影响 |
 |---|---|---|
-| D-01 | **[缺陷] legacy v3 产品导入被明确拒绝** | `ModelSourceDiscovery` 把带 BOM 的 v3 分类为 `LEGACY_ARCHIVE`，`ModelSourceResolver.resolve` 随后直接抛出“native decryption was removed”；生产 catalog 只注入 `RawModelImporter`。`LegacyModelImporter` 虽存在且有局部测试，但没有生产调用方。产品契约 `BC.raw-and-legacy-formats-are-supported` 明确包括 v1/v2/v3，因此这是当前实现未履行产品承诺，不是“已接通但待验收”。 |
-| D-02 | **[缺陷/需 human 仲裁] 近战形状取消逻辑仍在运行** | 通用 `MeleeAttackMixin` 注册在 `kinetic.mixins.json`，在 `Player.attack` HEAD 用模型形状否决攻击。产品 `DD.rendering-only-replacement` 和 `BC.visual-size-does-not-change-physics` 只授权 ProjectileUtil/TaCZ/LR 投射物窄相，明确排除近战。不得擅自把它写成正式支持，也不得为迁就代码修改产品契约；先让 human 决定移除实现还是修订产品范围。 |
+| D-01 | **[缺陷/阻塞：native 制品] legacy v3 产品导入被明确拒绝** | `ModelSourceDiscovery` 将带 BOM 的 v3 分类为 `LEGACY_ARCHIVE`，`ModelSourceResolver.resolve` 直接抛出不支持；生产 catalog 只注入 `RawModelImporter`。`LegacyModelImporter` 虽存在但无生产调用方，且 JNI `nImport/nRelease` 在仓库的 Linux `libkinetic.so` 中不存在（Windows `kinetic.dll` 含相关注册字符串）；本仓没有 native 源码。恢复接线需要上游提供含 legacy import 的跨平台 native 制品与可复现构建/真实语料，不能用类存在或 fixture 冒充产品恢复。 |
+| D-02 | **[已裁决并修复] 近战形状门控越界** | human 已裁决按产品 `DD.rendering-only-replacement` / `BC.visual-size-does-not-change-physics` 移除近战越界门控：已删除 `MeleeAttackMixin`、其 `kinetic.mixins.json` 注册与 `ProjectilePlayerHitQuery.meleeCovers`，近战恢复原版逻辑；相关自检/文档已同步。仍需真实客户端近战回归。 |
 | D-03 | **[缺陷] `EntityModelData.isMoving` 比较符号错误** | `AnimatableEntity` 使用 `limbSwingAmount <= -threshold || limbSwingAmount <= threshold`，不是绝对值阈值判断；在当前正常阈值下，它会把绝大多数非高速状态都判为 moving，并影响依赖该字段的 coded controller。注意 `CtrlBinding.isMoving` 是另一份正确形态的实现，不能据此认定前者已修。 |
 | D-04 | **[缺陷] 骨骼自身隐藏与子节点隐藏被混写** | `BoneSnapshot.copyFrom` 同时用 `bone.areChildrenHidden()` 初始化 `hidden` 和 `childrenHidden`，自身可见性通道可能被子节点状态污染。需先核对 `BoneView` 的自身隐藏 getter 与 native 契约再修。 |
-| D-05 | **[缺陷] `kinetic.bone_pivot_abs` 注册但实现恒返回 null** | `KineticBinding` 注册了 `BoneAbsolutePivot`，但其 `getParam` 是 TODO 并返回 null，内部向量访问器也都返回 0。旧名称 `kinetic.bone_absolute_pivot` 又没有注册。不能把文档中的“提供轴心函数”理解为可用能力。 |
+| D-05 | **[已修复] `kinetic.bone_pivot_abs` 空实现** | `BoneAbsolutePivot` 现返回 `BoneView` 的模型空间 pivot 分量（模型像素单位，不叠加父级动画变换）；旧名称 `kinetic.bone_absolute_pivot` 已注册为同一函数。定向单测覆盖 pivot 分量与新旧注册名。 |
 | D-06 | **[文档冲突/语义缺口] raw visible bounds 被丢弃** | raw POJO 能读 `visible_bounds_width/height/offset`，但 `GeoBuilder.toProto` 只写 texture width/height，当前 `GeoProperties` 也只有纹理尺寸。现文档只写“offset 误写”不准确：源码表现为这些 visible bounds 未映射到当前模型。当前标准也未定义这些字段，尚不能据此断言具体作品视觉已损坏；需要产品语义裁决后再决定扩展表示或明确记录丢弃。 |
-| D-07 | **[缺陷] TaCZ 单目标否决后可能丢掉后方非玩家目标** | 当前专项复核在原玩家命中被模型否决、且没有其他玩家模型命中时返回 `null`，不会继续寻找同一线段后方的非玩家 AABB 目标。多目标路径不受同一限制。现有测试没有闭合这条后继搜索语义。 |
+| D-07 | **[已修复] TaCZ 单目标否决后丢掉后方非玩家目标** | `TaczHitResolver.single` 在原玩家命中被否决/过滤后，按 TaCZ 同样的候选盒、过滤与固定 AABB 窄相补查后方非玩家目标，并与玩家模型命中比较距离；TaCZ 自检新增“玩家在前、僵尸在后”场景。仍需真实枪击验收。 |
 | D-08 | **[缺口] RenderStateModifier 扩展只有声明没有生产接线** | `RegisterRenderStateModifierEvent` 和 `RenderStateModifier` 类型存在，但生产路径没有发布注册事件或调用 modifier。`@ParallelInvoke` 注解不能证明扩展生效。 |
 | D-09 | **[已记录 native 缺陷] 渲染失败会丢当前模型输出** | 当前已知 native 行为是 Extract 先使旧状态失效，失败后 `GeoModelState` 没有完整重试分支；native render 失败没有 `VertexConsumer` 或其他输出 fallback，本次模型无顶点。仓库没有 native 源码，修复需要上游源码/制品协同，不能靠改 Java 注释宣称解决。 |
 | D-10 | **[缺陷/协议语义不足] roaming 标识和 DELTA 删除语义不完整** | inactive storage 以模型派生 32-bit roaming hash 分组，存在碰撞混合风险；DELTA 仅 merge，没有单变量 tombstone/删除。FULL 则通过 reset/replace 移除快照中缺席的变量，不能给 FULL 再重复发明一套删除机制。还需单独核实本地 API 删除入口和 FULL 触发时机。 |
 | D-11 | **[已确认事实/残余表现风险] 徒步玩家的服务端输入轴不是权威移动量** | MC 1.20.1 只在骑乘时发送 `ServerboundPlayerInputPacket`，徒步 `ServerPlayer.xxa/zza` 可保持 0。主 Java 远端移动动画已改用逐 tick 位移，但 Molang `CtrlBinding` 的 `run` 仍直接读 `entity.isSprinting()`，依赖 `kinetic.zza` 等输入轴的模型仍可能错误。 |
 | D-12 | **[已知组合缺陷] 死亡相机在布娃娃接管让位时可能失效** | Real Camera 死亡绑定只在 KINETIC 确实接管尸体时切换；若提供方已摘掉玩家模型而 KINETIC 又因骨架/提取/距离让位，仍走玩家模型源，绑定会失败。当前没有完整回退源。 |
-| D-13 | **[验证缺口，不是伤害 bug 结论] 箭端到端没有有效断言** | `ServerSelfTest.arrowEndToEndChecks` 创建猪和箭并打印位置/血量，但没有把箭移动或伤害写成断言。现有日志曾有猪血量下降的观察，仍不等于可判定回归，更不证明真实玩家伤害；该段注释还残留旧玩家夹具和“未跑通”措辞。 |
-| D-14 | **[缺陷] 普通副手物品渲染使用了主手参数** | `CustomPlayerItemInHandLayer` 对非 SlashBlade、非 SWarfare 枪的副手分支传入 `mainHandItem`、`THIRD_PERSON_RIGHT_HAND` 和 `HumanoidArm.RIGHT`，而不是 offhand/LEFT。普通副手可能重画主手且不画自身；最终画面仍需实机确认，但参数错误可直接确认。 |
-| D-15 | **[缺陷] Curios 在已启用的动画 worker 上固定返回 false** | 玩家/投射物/载具已开启 async update，LevelRenderer 会预调度；Curios 三个装备查询在非渲染线程直接 false。旧文档“正常路径都在渲染线程、只防未来 worker”不成立。可确认主世界 worker 存在固定降级，具体模型视觉影响待实机。 |
-| D-16 | **[缺陷] 自研布娃娃忽略 `RealCamera.DeathRagdollBinding=false`** | `RealCameraBindSource` 对死亡玩家先询问自研 provider，自研 `bindSource` 没检查该配置；只有 legacy Ragdollified 来源检查开关。因此关闭死亡布娃娃绑定仍可能被自研路径接管。 |
-| D-17 | **[缺陷] 自研布娃娃缺少相机位于头内时的强制裁剪** | 强制 inside-head cull 只实现在 legacy 路径；自研 draw 只读全局 `CULL_BACK_FACES`，而全局默认实际为 false。自研死亡视角可能看到头骨内壁，不能把 legacy 文档的防护直接套用。 |
-| D-18 | **[缺陷] 自研布娃娃空贴图存在“已接管但不绘制”窗口** | capture 允许 nullable texture，draw 在 texture=null 时返回，但活体渲染取消只检查已有实例和死亡状态。特定资源/皮肤失败时可能既没有尸体也没有活体；不是所有皮肤必现。 |
-| D-19 | **[缺陷/文档冲突] 自研布娃娃 active 与 pending 没有共享同一总上限** | 接纳只限制 `PENDING.size()<max`（本地玩家还绕过），active 在 materialize 后另行 trim，二者可分别接近 max；与“队列和已建世界合计计入上限”的架构描述不符，实际峰值内存未测。 |
-| D-20 | **[缺陷] 伤口 RenderType 缓存漏掉 cull 配置** | 缓存键只有 texture+depth，cull 在首次 build 时固化。运行中修改 `CullBackFaces` 后，已有遮罩仍沿用旧裁剪状态，与“和身体同一裁剪选择”的意图不符。 |
+| D-13 | **[已修复] 箭端到端没有有效断言** | `arrowEndToEndChecks` 改用非致死 baseDamage=1、把箭放在猪体高度，断言命中后血量下降 3 点、目标存活且箭被移除；旧玩家夹具/未跑通注释已清理。只证明专用服务器猪受伤管线，不证明真实玩家伤害。 |
+| D-14 | **[已修复] 普通副手物品渲染参数** | `CustomPlayerItemInHandLayer` 的普通副手分支现传入 `offhandItem` 和 `HumanoidArm.LEFT`，display context 由 arm 推导为 `THIRD_PERSON_LEFT_HAND`；新增参数/源码回归。最终画面仍需实机确认。 |
+| D-15 | **[已修复] Curios worker 固定 false** | 异步更新在 `ThreadTools.submit` 前于渲染线程捕获不可变 `CuriosSnapshot`；三个装备查询在 worker 读取快照，渲染线程仍实时查询，无快照时失败关闭。新增快照匹配单测与源码护栏；真实 Curios + worker 组合仍需实机验收。 |
+| D-16 | **[已修复] 自研布娃娃忽略 `RealCamera.DeathRagdollBinding=false`** | 自研 `PlayerRagdollService.bindSource` 在查找实例前检查该配置，关闭时直接返回 null，交回既有来源链；离线单测/源码护栏已补。 |
+| D-17 | **[已修复] 自研布娃娃缺少相机位于头内时的强制裁剪** | 自研 `draw` 用与 legacy 相同的 0.5 格头部半径（相机到头刚体中心距离平方 < 0.25）判断并并入背面裁剪；真实 GPU 观感未验收。 |
+| D-18 | **[已修复] 自研布娃娃空贴图窗口** | `PlayerRagdollCapture.capture` 在贴图为空时拒绝接管，`materialize` 再次检查空贴图，不再隐藏活体渲染却画不出尸体；仅源码护栏/离线测试。 |
+| D-19 | **[已修复] 自研布娃娃 active 与 pending 未共享总上限** | 接纳与淘汰改为按 `INSTANCES.size()+PENDING.size()<MaxRagdolls` 合计计数；满员时先淘汰最远的已建/排队尸体，非本地新死亡保护本地死亡相机尸体；离线单测覆盖预算与淘汰辅助。 |
+| D-20 | **[已修复] 伤口 RenderType 缓存漏掉 cull 配置** | 缓存键改为 (texture, cull)，深度档分表；热切换 `CullBackFaces` 会得到对应裁剪状态的实例。新增缓存键单测与源码护栏。 |
 | D-21 | **[缺陷] 65+ roaming 名称会在客户端报告链抛出未捕获异常** | LocalRoamingStruct 超过 64 后仍写 values、只停止记录 changes；合资格报告机会采样完整 snapshot 时，`LocalPlayerStateReporter` 对 `size>64` 直接抛 `IllegalArgumentException`，外层 ClientProtocolGateway/ClientTickEvent 未捕获。除增量漏记外，这是可中断客户端 tick/报告链的已确认异常路径；最终是否导致游戏崩溃仍需运行验证。 |
 
 ### 4.2 格式、Schema、legacy 与音频
@@ -235,7 +235,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | A-04 | [缺口/风险] | 动画降频只减少 controller/Molang/物理等求值，不减少每渲染帧 native Extract；不同刷新率观感和 60 Hz 是否足够没有游戏内 A/B。 |
 | A-05 | [边界/视觉风险] | 高落差落地仅靠 2 tick 主控制器混合，没有独立落地压缩；跳跃起始相位与 walk/run 相位不保证一致，已有离线约 9°/20° 接缝估计但无实机验收。 |
 | A-06 | [风险] | 头部朝向每渲染帧重写 locator，因此绕过降频门禁；高频转头正确性缺独立实机验证。 |
-| A-07 | [缺陷，见 D-15] | Curios 的非渲染线程 false 防护已经作用于现有 worker，不只是未来风险；修复需建立渲染线程输入快照或安全的装备事实投影，不能简单删掉线程门。 |
+| A-07 | [已修复，见 D-15] | Curios 查询已改为渲染线程捕获快照、worker 读取不可变快照；真实 worker + Curios 组合未实机验收，其他外部模组 live 输入仍处于 A-09 风险。 |
 | A-08 | [风险] | Quick Skin 皮肤变体失效依赖其标注 internal 的反射事件 API；版本变化会静默退化为每玩家判定一次，当前只实际走过未安装 Quick Skin 的反射分支。 |
 | A-09 | [风险] | 异步求值没有不可变输入快照，会读取 live Entity、level、Minecraft 输入和可选模组 API，可能混用不同时间点数据或违反外部 API 线程限制；`Struct` 也明确留有 foreign 变量线程安全 FIXME。 |
 | A-10 | [风险/缺陷倾向] | canonical pose 可跨兼容 pass 复用，但逐次 draw metadata 可能一起复用，同帧 shadow pass 可能看到上一 RenderContext；需构造多 pass 定向测试，不可只查最终图。 |
@@ -260,7 +260,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 |---|---|---|
 | R-01 | [缺口] | 透明排序只覆盖单次模型 draw；跨实体/模型/draw 次序由上层决定，Iris shadow 不执行该透明排序。 |
 | R-02 | [风险] | PBR 依赖 Iris 版本、shader pack 与 companion texture；baked tangent 存在不保证效果一致。 |
-| R-03 | [缺口/风险] | 双手物品、披风、鞘翅、肩宠、头部等 renderer 入口已存在，背包也可选注册，不能再写“只有右手接通”；但副手有 D-14 参数错误，逐层视觉/兼容未完整验收。第一人称 KINETIC 手臂与背景入口仍未完成，`ReplacePlayerHandRenderEvent` 主体整段注释。 |
+| R-03 | [缺口/风险] | 双手物品、披风、鞘翅、肩宠、头部等 renderer 入口已存在，背包也可选注册，不能再写“只有右手接通”；普通副手参数错误（D-14）已修，逐层视觉/兼容仍未完整验收。第一人称 KINETIC 手臂与背景入口仍未完成，`ReplacePlayerHandRenderEvent` 主体整段注释。 |
 | R-04 | [风险/安全校验缺口] | serialized baked cache 虽校验结构/索引/计数，但不重新验证全部几何浮点有限性和语义域，也不能独立证明 SIMD capability 匹配；极端有限输入派生 plane/tangent 的结果域未完整校验。 |
 | R-05 | [风险] | 上层必须提供与 position matrix 匹配的 normal matrix；native 只查数值有限，不验证二者一致，该组合缺端到端验证。 |
 | R-06 | [潜伏缺陷] | `force_translucent` 可把原 opaque 骨骼放入透明分区而未同步透明深度准备；Java 主加载目前不启用，启用前必须补验证。 |
@@ -333,7 +333,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | T-04 | [工程风险] | 多个兼容层使用 `require=0`、反射、静默异常回退。它们可避免启动崩溃，也会把版本失配隐藏成“功能没生效”；修改时必须检查实际 Mixin applied/调用证据，而不是只看构建成功。 |
 | T-05 | [工程风险] | 可变静态缓存、weak map、scratch 数组、线程本地缓冲和跨层 view 很多；不能因为单测顺序执行就假定线程与生命周期安全，也不能一概判定都有泄漏。 |
 | T-06 | [工程风险] | 文档、注释和历史 fixture 曾多轮滞后。修复时必须同步当前状态文档，但不要为了“文档一致”篡改产品契约或历史证据。 |
-| T-07 | [验证边界] | `TOTAL=404 FAIL=0` 的同次日志仍可能有故意断连接夹具的 NPE 警告、专服尝试加载客户端 `AudioStream` 的 ERROR、缺可选模组 tag 引用的 ERROR，以及跳过 GD/LR 的记录。自检通过不等于日志干净；每条需单独解释或立项。持久 `run/server` 世界还曾有 GD 后卸载的 MISSING/数据包警告，不能代替 fresh-server smoke。 |
+| T-07 | [验证边界] | `TOTAL=405 FAIL=0` 的同次日志仍可能有故意断连接夹具的 NPE 警告、专服尝试加载客户端 `AudioStream` 的 ERROR、缺可选模组 tag 引用的 ERROR，以及跳过 GD/LR 的记录。自检通过不等于日志干净；每条需单独解释或立项。持久 `run/server` 世界还曾有 GD 后卸载的 MISSING/数据包警告，不能代替 fresh-server smoke。 |
 | T-08 | [CI 边界] | 当前 `exp/player-ragdoll` 不在 verify workflow 的 push 分支列表；addon workflow 有独立路径/手触条件。当前分支另有 `client-smoke.yml`：push 只列 `test/prone-anim-rework`，虽声明 `workflow_dispatch`，但 `origin/main` 不含该文件，不能承诺 GitHub 当前一定可手动 dispatch。它可在确认启用条件后复用为 Xvfb 客户端启动 smoke，只证明窗口/OpenAL/无启动崩溃，不证明画面、性能或玩法；当前基线没有其通过记录。 |
 
 ---
@@ -445,16 +445,16 @@ LR 自检还需 `KINETIC_LR_TEST_MAVEN` 指向包含 `test.local:lrtactical:0.4.
 
 ### 第一层：先解决权威冲突和明确错误
 
-- human 仲裁 D-02 近战：当前代码与 Root Authority 不可同时成立。
-- 按现有 v1/v2/v3 产品承诺处理 D-01：要么恢复真实 v3 生产路由并端到端验证，要么由 human 正式修改产品承诺；不能继续写“已接通”。
-- 为 D-21 增加 64/65 名称定向测试，先定义超容量时有界、非崩溃的产品行为，再同时处理增量漏记与报告链异常。
-- 为 D-03、D-04、D-05、D-06 分别建立小型定向测试，避免一次修改整个动画/格式系统。
-- 为 D-07 写“玩家在前、非玩家在后”的 TaCZ 单目标回归，再决定最小后继搜索方案。
-- D-14～D-20 均有明确源码入口，可按用户优先级分别修复；不要把副手、Curios、自研布娃娃和伤口缓存混成一次大改。
+- ~~human 仲裁 D-02 近战~~：已裁决移除门控，见 D-02 行。
+- D-01 仍阻塞：需要上游 native 源码/跨平台制品补齐 Linux `nImport/nRelease` 与可信 v3 语料后再恢复真实路由；或由 human 正式修改 v1/v2/v3 产品承诺。不能继续写“已接通”。
+- ~~D-21 的 64/65 名称测试与有界报告修复~~：已完成，64 上限拒绝新名称、报告链过滤限额，见 D-21/A-20。
+- ~~D-03、D-04、D-05 的定向测试与修复~~：已完成，见各行。D-06 raw visible bounds 仍未裁决：不能自行决定扩展表示或记录丢弃。
+- ~~D-07 的“玩家在前、非玩家在后”回归与后继搜索~~：已完成，TaCZ 自检已加场景。
+- ~~D-14～D-20~~：已完成（副手、Curios worker 快照、自研布娃娃相机开关/头内裁剪/空贴图/合计预算、伤口 RenderType cull 缓存），见各行；真实客户端/GPU 组合仍未验收。
 
 ### 第二层：补最关键的端到端 oracle
 
-- 修复或替换 D-13 箭端到端夹具，使实际伤害成为断言，而不是日志。
+- ~~修复或替换 D-13 箭端到端夹具~~：已改为非致死固定伤害断言；只覆盖专用服务器猪受伤，不等于真实玩家伤害链。
 - 在具备客户端/双端环境后，优先验证真实开枪与伤害、模型切换/重连、动画停止、第一人称/附着层、透明/伤口/相机/布娃娃。可先核实并启用/本地复现 T-08 的 client-smoke 作为启动门禁，但它不能替代这些视觉和玩法验收。
 - 网络和资源测试记录真实 frame、字节、owner 关闭、乱序/迟到和长期回收，不只增加纯 Java 状态测试。
 
@@ -487,14 +487,14 @@ LR 自检还需 `KINETIC_LR_TEST_MAVEN` 指向包含 `test.local:lrtactical:0.4.
 
 ## 10. 最近一段工作的接续点
 
-最近受击箱工作停在 `9c40ec7 fix(hitbox): align TaCZ gun animation selection with client`：
+最近一段工作对应基线 `86ab894 docs: prepare whole-project agent handover` 之后的接手轮：
 
-- 修复 TaCZ 服务端把原始枪种拼成不存在动画、导致形状 UNAVAILABLE 并退回 AABB 的问题；
-- 对齐客户端 `pistol/rpg/rifle` 分类与按 gun id 的内置覆盖动画；
-- 增加九把真实 TaCZ 枪、站/走/跑/卧/卧移、内外层、历史样本和帽檐带的服务端回归；
-- 此前还加入内外层皮肤配置、GD656Peek 服务端姿态和过滤补偿、玩家自研布娃娃连续死亡与远处物理推进。
+- 已按用户裁决移除越界近战门控，恢复原版近战（D-02）；
+- 已修 D-21/A-20、D-03、D-04、D-05、D-07、D-13、D-14、D-15、D-16～D-20，并为有界纯逻辑补了定向/变异可红测试；
+- D-01 legacy v3 仍被生产 resolver 拒绝，Linux native 制品缺 `nImport/nRelease` 且无 native 源码，记录为阻塞；
+- 本轮验证：全量 `1068/0/0/12`、`ragdollPhysicsTest` 36/0、`processorTest` 11/0、无 TaCZ 自检 `TOTAL=81 FAIL=0`、TaCZ 自检 `TOTAL=405 FAIL=0`、文档检查通过；GD/LR/独立 addon 未在本轮重跑。
 
-这些结果只说明对应离线/专用服务器断言通过。**下一步不要重复修枪型映射；优先检查真实伤害、非玩家后继、开火/换弹姿态和实机组合。**
+这些结果只说明对应离线/专用服务器断言通过。**下一步优先检查真实客户端伤害、开火/换弹姿态、多模组组合与实机 GPU；不要重复已修项，也不要为 D-01 改产品契约而不经 human 裁决。**
 
 ---
 

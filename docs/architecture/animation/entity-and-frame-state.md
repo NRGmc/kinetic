@@ -93,7 +93,7 @@ Quick Skin 是可选依赖。它文档化的 `SkinApplicationListener` 是单槽
 
 ## 输入与副作用边界
 
-Molang 求值的 observation/action 门禁与失败规则见[Molang runtime](molang-runtime.md#失败与信任边界)。当前仍直接读取部分 live Minecraft/optional-mod object，线程安全与 surface 验证见[动画已知问题](../../status/known-issues/animation.md)。
+Molang 求值的 observation/action 门禁与失败规则见[Molang runtime](molang-runtime.md#失败与信任边界)。当前仍直接读取部分 live Minecraft/optional-mod object，线程安全与 surface 验证见[动画已知问题](../../status/known-issues/animation.md)。Curios 是已单独收敛的例外：`CustomEntity.beginAsyncUpdate` 在提交 worker 前于渲染线程捕获不可变 `CuriosSnapshot`，worker 上的三个装备查询只读快照；渲染线程本身仍直接查询实时装备，缺少当帧快照的非渲染线程调用失败关闭为 false。
 
 骨骼结果到 native 的借用、失败失效和 render 串行要求见[Processor 与骨骼输出](processor-and-bone-output.md)及[逐帧状态与调度](../rendering/frame-execution.md)。
 

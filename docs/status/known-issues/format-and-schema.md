@@ -21,7 +21,7 @@
 ## Codec、导入与平台
 
 - `ZTX` 是未冻结的私有图像格式；PNG、JPEG、WebP、AVIF 与各运行平台的 encode / decode 组合尚未系统验证。
-- legacy v1/v2 已接到 archive→raw→current 路径，raw/current 音频写出与重开有独立 fixture 自动化；真实语料中的 12 个文件已完成格式分类，但缺可信历史声音包装的 Java 端到端验证。v3 加密容器已接通[同步流式单向导入](../../architecture/asset-pipeline/conversion-and-export.md#历史输入的单向投影)，native 真实语料覆盖 185 个容器、inner version 1/4/9/15 和 778 个 sound field；Java current staging/reopen 与音频 projector 自动化已通过，仍缺可信历史 v3 包装到 Java、远端、实际游戏和跨平台产品入口的端到端验收。
+- legacy v1/v2 已接到 archive→raw→current 路径，raw/current 音频写出与重开有独立 fixture 自动化；真实语料中的 12 个文件已完成格式分类，但缺可信历史声音包装的 Java 端到端验证。v3 加密容器当前被生产 `ModelSourceResolver` 明确拒绝：`LegacyModelImporter` 只有实现与局部测试、无生产调用方，且仓库 Linux `libkinetic.so` 不含 legacy `nImport/nRelease`（Windows `kinetic.dll` 仅有相关字符串）；无 native 源码。历史 native 语料记录（185 个容器、inner version 1/4/9/15、778 个 sound field）只能作为上游历史证据，不能证明当前跨平台产品入口已履行 v3 承诺（交接 D-01）。
 - 当前代码在 MSVC 19.51 的 fresh Release source build 会在既有 GNU-style `asm volatile` 处失败。既有 Release binary 的 bake/JNI 聚焦测试可以证明被冻结制品的行为，但不能替代当前源码生成的新 native artifact。
 - Codec 与 archive 验证尚未覆盖全部产品平台；存在 native 构建目标或库文件不等于产品入口已经接通或验收。
 

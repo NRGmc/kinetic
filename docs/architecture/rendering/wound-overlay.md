@@ -12,7 +12,7 @@
 | `WoundMaskPainter` | 在 64×64 原版皮肤布局上程序化生成某一层、某一档位的伤口遮罩；纯函数、确定性 | GL 资源、颜色 |
 | `WoundMasks` | 每个（档位，层）一张 `DynamicTexture` 的按需生成、注册与失效 | 何时画、画在哪 |
 | `WoundFeature` | 开关、配置解析、与专门模组的互斥、模型适用范围 | 绘制 |
-| `WoundRenderType` | 叠加层专用的 RenderType（混合 + alpha 裁剪 + 写深度 + 不排序），深度测试分 `EQUAL` / `LEQUAL` 两档，按 (贴图, 深度档) 缓存 | 门控、档位、遮罩内容 |
+| `WoundRenderType` | 叠加层专用的 RenderType（混合 + alpha 裁剪 + 写深度 + 不排序），深度测试分 `EQUAL` / `LEQUAL` 两档，按 (贴图, 深度档, cull 选择) 缓存 | 门控、档位、遮罩内容 |
 | `WoundRenderer` | 复用身体的 `GeoModelState`，按层提交两遍 | 门控、档位 |
 | `WoundLayer` | 玩家模型上的门控与调用点 | 遮罩内容 |
 | 布娃娃 / 第一人称手臂 | 各自的调用点与身体渲染类型 | 档位与遮罩 |
@@ -100,7 +100,7 @@ flowchart LR
 
 伤口与身体落在**完全相同**的深度上，所以「谁后画谁赢」。同族 RenderType 的入队顺序能保证身体在前，但 `renderLayersFirst` 的模型会先跑叠加层、那时身体还没入队。因此 `WoundRenderer` 在提交自己之前显式 `endBatch` 一次身体那一批，顺序与模型配置无关——也正因为身体已经画完，叠加层才能用「混合 + 写深度 + 不排序」的 `WoundRenderType`，不必为排序付代价。
 
-身体的渲染类型由 `GeoReplacedEntityRenderer` 算完后就地发布到 `GeoRenderData.bodyRenderType`。叠加层若自己再推一遍这个类型，只要有一项判断不一致（例如皮肤链给了贴图覆盖），刷批就会落空；同一份值也用来判断身体有没有写深度（`bodyRenderType instanceof CustomTranslucentRenderType`）。
+身体的渲染类型由 `GeoReplacedEntityRenderer` 算完后就地发布到 `GeoRenderData.bodyRenderType`。叠加层若自己再推一遍这个类型，只要有一项判断不一致（例如皮肤链给了贴图覆盖），刷批就会落空；同一份值也用来判断身体有没有写深度（`bodyRenderType instanceof CustomTranslucentRenderType`）。`WoundRenderType` 的缓存键同时包含当前 `CullBackFaces` 选择，热切换裁剪配置后不会继续复用首次构建时固化的 cull 状态。
 
 血色通过 `NativeRenderer.render` 的颜色参数给到顶点色，与灰度遮罩相乘。因此所有玩家共用同一套遮罩，血色仍然可以逐玩家不同。
 
