@@ -345,7 +345,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | 位置 | 当前警戒 |
 |---|---|
 | 旧 `docs/future/HANDOVER.md` | 原来是 2026-12-06 的受击箱专题，含旧分支、旧测试数、已修问题和未修近战说明。现由本文件取代，不再作为第二份交接权威。 |
-| `docs/architecture/asset-pipeline/conversion-and-export.md`、`docs/migration-overview.md`、`docs/status/support-and-verification.md`、`docs/status/known-issues/format-and-schema.md` | 仍可能写“v3 已接通/路由到 LegacyModelImporter”；当前生产 resolver 明确拒绝，见 D-01。 |
+| `docs/architecture/asset-pipeline/conversion-and-export.md`、`docs/migration-overview.md`、`docs/status/support-and-verification.md`、`docs/status/known-issues/format-and-schema.md` | 本轮已改为“当前拒绝；native 源码存在但跨平台 legacy 制品缺失”，仍以交接 D-01 为当前状态。 |
 | `docs/status/known-issues/network.md`、`docs/status/network-baseline.md`、`docs/future/network-bandwidth-budget.md` | 混合 P1/P2/P3 前后数据与“当前”措辞。363 包、全量 metadata activation、预览 GUI/协议仍存在等旧描述必须对照当前源码，见 N 节。 |
 | `docs/architecture/README.md` | 仍列 client presentation、`ClientAssetBatch`、UI 数据流等旧入口；GUI/协议已部分退役，不能按图推断现有页面。 |
 | `docs/status/known-issues/rendering.md` 的枪械 LOD 段 | 多属于已移到 `todo/gun-lod` 的休眠实现，不是当前 JAR 主链。 |

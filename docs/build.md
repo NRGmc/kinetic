@@ -188,6 +188,13 @@ curl -s https://api.github.com/repos/456123739/kinetic-releases/releases/tags/v3
 空间**（以及 iguana 反射类型名、legacy `.ysm` 扩展名），改动它们会破坏动态链接与 legacy 导入，
 因此保持不变；它们不可见于任何 Mod 界面、配置或日志。
 
+当前 upstream native 源码位于 GitHub `456123739/YesSteveModel-Native`（含 `modules/legacy` v3 与
+`modules/lib-jni/src/legacy` 的 `nImport/nRelease`），fork 为 `NRGmc/YesSteveModel-Native-fork`；
+fork 当前头部已移除 legacy 模块，历史提交仍保留。现有 CI（`build-native-windows.yml`）只构建
+Windows x64 的 `ysm.dll`，artifact 保留期短；Linux x64 的 `libkinetic.so` 需另行构建并包含 legacy
+模块（以及同一包名/SONAME 改写）才有 `nImport/nRelease` 入口。源码与制品不一致时不能直接用
+旧 DLL/SO 替换；构建前需核对 legacy JNI 描述符、结果协议与当前 Java `native/legacy` 类匹配。
+
 ## protoc 与离线构建
 
 `generateProto` 需要 protoc 3.21.12。仓库在 `libs/protoc-3.21.12-linux-x86_64.exe` 放了一份（flatDir 仓库会按 `名称-版本-分类器.扩展名` 解析到它），因此没有网络也能构建；删掉这个文件则回退到插件默认行为——从 mavenCentral 下载对应平台的可执行文件。
