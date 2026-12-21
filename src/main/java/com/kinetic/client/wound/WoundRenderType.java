@@ -7,9 +7,6 @@ import net.minecraft.client.renderer.RenderStateShard;
 import net.minecraft.client.renderer.RenderType;
 import net.minecraft.resources.ResourceLocation;
 
-import java.util.HashMap;
-import java.util.Map;
-
 /**
  * 伤口叠加层专用的渲染类型：<b>混合 + 裁剪 + 写深度 + 不排序</b>，深度测试分两档。
  *
@@ -42,8 +39,8 @@ import java.util.Map;
  * 从而破坏批处理的情况。
  */
 public final class WoundRenderType extends RenderType {
-    private static final Map<ResourceLocation, RenderType> EQUAL_CACHE = new HashMap<>();
-    private static final Map<ResourceLocation, RenderType> LEQUAL_CACHE = new HashMap<>();
+    private static final TextureCullCache<RenderType> EQUAL_CACHE = new TextureCullCache<>();
+    private static final TextureCullCache<RenderType> LEQUAL_CACHE = new TextureCullCache<>();
 
     private WoundRenderType(String name, VertexFormat format, VertexFormat.Mode mode, int bufferSize,
                             boolean affectsCrumbling, boolean sortOnUpload,
@@ -57,24 +54,28 @@ public final class WoundRenderType extends RenderType {
      * @param equalDepth true 用 {@code EQUAL}（身体写了深度时），false 用 {@code LEQUAL}
      */
     public static RenderType of(ResourceLocation texture, boolean equalDepth) {
-        Map<ResourceLocation, RenderType> cache = equalDepth ? EQUAL_CACHE : LEQUAL_CACHE;
-        RenderType cached = cache.get(texture);
+        return of(texture, equalDepth, ClientConfig.CULL_BACK_FACES.get());
+    }
+
+    static RenderType of(ResourceLocation texture, boolean equalDepth, boolean cull) {
+        var cache = equalDepth ? EQUAL_CACHE : LEQUAL_CACHE;
+        RenderType cached = cache.get(texture, cull);
         if (cached != null) {
             return cached;
         }
-        RenderType created = build(texture, equalDepth);
-        cache.put(texture, created);
+        RenderType created = build(texture, equalDepth, cull);
+        cache.put(texture, cull, created);
         return created;
     }
 
-    private static RenderType build(ResourceLocation texture, boolean equalDepth) {
+    private static RenderType build(ResourceLocation texture, boolean equalDepth, boolean cull) {
         var state = CompositeState.builder()
                 .setShaderState(RENDERTYPE_ENTITY_CUTOUT_SHADER)
                 .setTextureState(new RenderStateShard.TextureStateShard(texture, false, false))
                 .setTransparencyState(TRANSLUCENT_TRANSPARENCY)
                 .setDepthTestState(equalDepth ? EQUAL_DEPTH_TEST : LEQUAL_DEPTH_TEST)
                 // 与身体保持同一个裁剪选择，否则伤口会在被剔除的那一侧露出来。
-                .setCullState(ClientConfig.CULL_BACK_FACES.get() ? CULL : NO_CULL)
+                .setCullState(cull ? CULL : NO_CULL)
                 .setLightmapState(LIGHTMAP)
                 .setOverlayState(OVERLAY)
                 .setWriteMaskState(COLOR_DEPTH_WRITE)
