@@ -11,17 +11,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Curios 查询的线程护栏。
  *
- * <p>{@code CuriosApi} 返回的 {@code ItemStackHandler} 不是线程安全的。动画求值目前在渲染线程上跑，
- * 但 native extract 与模型烘焙在 worker 上，历史上这个入口被跨线程调用过。三个查询方法都必须
- * 先过 {@code onRenderThread()}，否则 worker 上的读会撞上半更新的列表。
+ * <p>{@code CuriosApi} 返回的 {@code ItemStackHandler} 不是线程安全的。动画 worker 必须读取
+ * 提交前在渲染线程捕获的不可变快照，而不是直接访问 Curios；渲染线程本身仍可实时查询。
  */
 class CuriosCompatThreadGuardTest {
     private static final Path SOURCE =
             Path.of("src/main/java/com/kinetic/client/compat/curios/CuriosCompat.java");
+    private static final Path ENTITY_SOURCE =
+            Path.of("src/main/java/com/kinetic/client/entity/CustomEntity.java");
 
     @Test
-    void everyQueryChecksTheThreadBeforeTouchingCurios() throws Exception {
-        assertTrue(Files.isRegularFile(SOURCE), "找不到 " + SOURCE.toAbsolutePath());
+    void everyQueryUsesLiveAccessOnRenderThreadAndSnapshotOffThread() throws Exception {
         String text = Files.readString(SOURCE, StandardCharsets.UTF_8);
         for (String signature : new String[]{
                 "hasAnyItemEquipped(LivingEntity entity, String slotType, ReferenceOpenHashSet<Item> items)",
@@ -29,10 +29,34 @@ class CuriosCompatThreadGuardTest {
                 "hasAnyItemEquippedWithAllTag(LivingEntity entity, String slotType, List<TagKey<Item>> tags)"}) {
             int start = text.indexOf(signature);
             assertTrue(start > 0, "找不到 " + signature);
-            String body = text.substring(start, Math.min(text.length(), start + 220));
+            String body = text.substring(start, Math.min(text.length(), start + 900));
             assertTrue(body.contains("onRenderThread()"),
-                    signature + " 必须先检查线程，否则 worker 上会并发访问 Curios 的 ItemStackHandler");
+                    signature + " 必须区分渲染线程与 worker");
+            assertTrue(body.contains("snapshotFor(entity)"),
+                    signature + " 在非渲染线程必须读取快照，不能直接访问 Curios");
+            assertTrue(body.contains("snapshot.hasAny") || body.contains("snapshot.hasAnyTag")
+                            || body.contains("snapshot.hasAllTags"),
+                    signature + " 必须用快照匹配并返回结果");
         }
+    }
+
+    @Test
+    void snapshotCaptureRequiresRenderThreadAndIsHookedBeforeWorkerSubmit() throws Exception {
+        String text = Files.readString(SOURCE, StandardCharsets.UTF_8);
+        int capture = text.indexOf("public static void captureSnapshot(LivingEntity entity)");
+        assertTrue(capture > 0, "必须保留 captureSnapshot");
+        String captureBody = text.substring(capture, Math.min(text.length(), capture + 240));
+        assertTrue(captureBody.contains("onRenderThread()"),
+                "captureSnapshot 只能在渲染线程访问 Curios");
+
+        String entityText = Files.readString(ENTITY_SOURCE, StandardCharsets.UTF_8);
+        int begin = entityText.indexOf("public void beginAsyncUpdate");
+        assertTrue(begin > 0, "找不到 beginAsyncUpdate");
+        String asyncBody = entityText.substring(begin, Math.min(entityText.length(), begin + 700));
+        int captureCall = asyncBody.indexOf("CuriosCompat.captureSnapshot");
+        int submit = asyncBody.indexOf("ThreadTools.submit");
+        assertTrue(captureCall > 0, "beginAsyncUpdate 必须在提交 worker 前捕获 Curios 快照");
+        assertTrue(submit > captureCall, "快照捕获必须发生在 ThreadTools.submit 之前");
     }
 
     @Test

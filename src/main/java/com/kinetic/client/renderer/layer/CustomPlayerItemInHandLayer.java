@@ -34,8 +34,8 @@ public class CustomPlayerItemInHandLayer extends GeoLayerRenderer<CustomPlayerEn
                 SlashBladeRender.renderMainhandSlashBlade(entityLivingBaseIn, renderData, poseStack, buffer, packedLight, mainHandItem);
             } else {
                 TACZCompat.openFlashShellRender(entityLivingBaseIn, mainHandItem);
-                this.renderArmWithItem(entityLivingBaseIn, mainHandItem, ItemDisplayContext.THIRD_PERSON_RIGHT_HAND,
-                                       HumanoidArm.RIGHT, renderData, poseStack, buffer, packedLight);
+                this.renderArmWithItem(entityLivingBaseIn, mainHandItem, HumanoidArm.RIGHT,
+                                       renderData, poseStack, buffer, packedLight);
                 TACZCompat.stopFlashShellRender(mainHandItem);
             }
         }
@@ -47,9 +47,8 @@ public class CustomPlayerItemInHandLayer extends GeoLayerRenderer<CustomPlayerEn
             } else {
                 // 卓越前线副手枪械不用这个渲染
                 if (!SWarfareCompat.isGun(offhandItem)) {
-                    this.renderArmWithItem(entityLivingBaseIn, mainHandItem,
-                                           ItemDisplayContext.THIRD_PERSON_RIGHT_HAND,
-                                           HumanoidArm.RIGHT, renderData, poseStack, buffer, packedLight);
+                    this.renderArmWithItem(entityLivingBaseIn, offhandItem,
+                                           HumanoidArm.LEFT, renderData, poseStack, buffer, packedLight);
                 }
             }
             // TACZ 副手枪械渲染
@@ -59,9 +58,10 @@ public class CustomPlayerItemInHandLayer extends GeoLayerRenderer<CustomPlayerEn
         }
     }
 
-    protected void renderArmWithItem(LivingEntity livingEntity, ItemStack itemStack, ItemDisplayContext displayContext, HumanoidArm arm, GeoRenderData data, PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
+    protected void renderArmWithItem(LivingEntity livingEntity, ItemStack itemStack, HumanoidArm arm, GeoRenderData data, PoseStack poseStack, MultiBufferSource bufferSource, int packedLight) {
         if (!itemStack.isEmpty()) {
             boolean isLeftHand = arm == HumanoidArm.LEFT;
+            var displayContext = thirdPersonDisplayContext(arm);
             var locator = isLeftHand ? PlayerLocator.get().leftHand : PlayerLocator.get().rightHand;
 
             data.modelState.visitLocatorGroup(locator, poseStack, locatorPos -> {
@@ -77,5 +77,11 @@ public class CustomPlayerItemInHandLayer extends GeoLayerRenderer<CustomPlayerEn
                 this.itemInHandRenderer.renderItem(livingEntity, itemStack, displayContext, isLeftHand, locatorPos, bufferSource, packedLight);
             });
         }
+    }
+
+    static ItemDisplayContext thirdPersonDisplayContext(HumanoidArm arm) {
+        return arm == HumanoidArm.LEFT
+                ? ItemDisplayContext.THIRD_PERSON_LEFT_HAND
+                : ItemDisplayContext.THIRD_PERSON_RIGHT_HAND;
     }
 }

@@ -1,6 +1,7 @@
 package com.kinetic.client.entity;
 
 import com.kinetic.client.animation.AnimationParallelTicker;
+import com.kinetic.client.compat.curios.CuriosCompat;
 import com.kinetic.client.animation.debug.CustomDebugSource;
 import com.kinetic.client.animation.molang.MolangEventWrapper;
 import com.kinetic.client.animation.molang.PhysicsManager;
@@ -26,6 +27,7 @@ import com.kinetic.util.ThreadTools;
 import com.kinetic.util.UnsafeUtil;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
@@ -257,6 +259,10 @@ public abstract class CustomEntity<T extends Entity> extends AnimatableEntity<T>
 
     public void beginAsyncUpdate(final float partialTicks) {
         waitForAsyncUpdate();
+        if (entity instanceof LivingEntity livingEntity) {
+            // Curios 的 ItemStackHandler 不是线程安全的：在渲染线程捕获 worker 需要的装备事实。
+            CuriosCompat.captureSnapshot(livingEntity);
+        }
         UnsafeUtil.getUnsafe().storeFence();
         asyncTask = ThreadTools.submit(() -> {
             try {

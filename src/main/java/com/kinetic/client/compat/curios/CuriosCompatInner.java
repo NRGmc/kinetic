@@ -14,6 +14,10 @@ import top.theillusivec4.curios.api.CuriosApi;
 import top.theillusivec4.curios.api.type.capability.ICuriosItemHandler;
 import top.theillusivec4.curios.api.type.inventory.ICurioStacksHandler;
 
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Set;
 import java.util.function.Predicate;
 
 public class CuriosCompatInner {
@@ -58,6 +62,47 @@ public class CuriosCompatInner {
             }
         }
         return null;
+    }
+
+    static CuriosSnapshot<net.minecraft.world.item.Item, net.minecraft.tags.TagKey<net.minecraft.world.item.Item>>
+            captureSnapshot(LivingEntity entity) {
+        return CuriosApi.getCuriosInventory(entity).map(inventory -> {
+            var slots = new HashMap<String, List<CuriosSnapshot.Fact<
+                    net.minecraft.world.item.Item, net.minecraft.tags.TagKey<net.minecraft.world.item.Item>>>>();
+            for (var entry : inventory.getCurios().entrySet()) {
+                var handler = entry.getValue();
+                var rendersToggle = handler.getRenders();
+                var cosmeticItemHandler = handler.hasCosmetic() ? handler.getCosmeticStacks() : null;
+                var itemHandler = handler.getStacks();
+                var facts = new ArrayList<CuriosSnapshot.Fact<
+                        net.minecraft.world.item.Item, net.minecraft.tags.TagKey<net.minecraft.world.item.Item>>>();
+                for (int i = 0; i < itemHandler.getSlots() && i < rendersToggle.size(); i++) {
+                    if (!rendersToggle.get(i)) {
+                        continue;
+                    }
+                    ItemStack stack = null;
+                    if (cosmeticItemHandler != null) {
+                        var cosmeticStack = cosmeticItemHandler.getStackInSlot(i);
+                        if (cosmeticStack != null && !cosmeticStack.isEmpty()) {
+                            stack = cosmeticStack;
+                        }
+                    }
+                    if (stack == null) {
+                        var itemStack = itemHandler.getStackInSlot(i);
+                        if (itemStack != null && !itemStack.isEmpty()) {
+                            stack = itemStack;
+                        }
+                    }
+                    if (stack == null) {
+                        continue;
+                    }
+                    var tags = Set.copyOf(stack.getItemHolder().tags().toList());
+                    facts.add(new CuriosSnapshot.Fact<>(stack.getItem(), tags));
+                }
+                slots.put(entry.getKey(), List.copyOf(facts));
+            }
+            return new CuriosSnapshot<>(slots);
+        }).orElse(null);
     }
 
     static void addMolangBinding(ContextBinding binding) {

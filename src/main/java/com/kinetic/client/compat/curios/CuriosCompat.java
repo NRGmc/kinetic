@@ -11,21 +11,24 @@ import net.minecraftforge.fml.loading.LoadingModList;
 import top.theillusivec4.curios.api.CuriosApi;
 
 import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 import static com.kinetic.client.compat.curios.CuriosCompatInner.searchCuriosHandler;
 
 /**
  * Curios 查询的客户端门面。
  *
- * <p><b>线程约束</b>：动画求值走 {@code AnimatableEntity#update -> tickAnimation -> predicate}，
- * 与渲染同线程，所以正常路径上这里的访问是安全的；但 native extract 与模型烘焙在 worker 上跑，
- * 历史上这个入口被跨线程调用过。{@code CuriosApi} 返回的 {@code ItemStackHandler} 不是线程安全的
- * （worker 上读会撞上半更新的列表），因此非渲染线程直接放弃判定——条件为 false，而不是崩掉游戏。
- * 需要跨线程读装备状态时，应当改为在主线程缓存快照，而不是放开这道门。
+ * <p><b>线程约束</b>：动画求值既可能在渲染线程，也可能在 {@code AnimatableEntity} 的异步 worker 上。
+ * {@code CuriosApi} 返回的 {@code ItemStackHandler} 不是线程安全的，因此异步更新在提交 worker 前
+ * 于渲染线程捕获 {@link CuriosSnapshot}，worker 查询只读取该不可变快照。渲染线程本身仍直接查询实时
+ * 装备；缺少当帧快照的非渲染线程调用保持失败关闭（返回 false），不放开对 Curios 的跨线程访问。
  */
 public class CuriosCompat {
     private static final String MOD_ID = "curios";
     private static boolean INSTALLED;
+    private static final Map<LivingEntity, CuriosSnapshot<Item, TagKey<Item>>> SNAPSHOTS =
+            new WeakHashMap<>();
 
     public static void init() {
         INSTALLED = LoadingModList.get().getModFileById(MOD_ID) != null;
@@ -49,41 +52,92 @@ public class CuriosCompat {
     }
 
     public static boolean hasAnyItemEquipped(LivingEntity entity, String slotType, ReferenceOpenHashSet<Item> items) {
-        return INSTALLED && onRenderThread() && CuriosApi.getCuriosInventory(entity)
-                .map(handler -> handler)
-                .flatMap(inventory -> inventory.getStacksHandler(slotType))
-                .map(curiosHandler -> searchCuriosHandler(curiosHandler, itemStack -> items.isEmpty() || items.contains(itemStack.getItem())) != null)
-                .orElse(false);
+        if (!INSTALLED) {
+            return false;
+        }
+        if (onRenderThread()) {
+            return CuriosApi.getCuriosInventory(entity)
+                    .map(handler -> handler)
+                    .flatMap(inventory -> inventory.getStacksHandler(slotType))
+                    .map(curiosHandler -> searchCuriosHandler(curiosHandler, itemStack -> items.isEmpty() || items.contains(itemStack.getItem())) != null)
+                    .orElse(false);
+        }
+        var snapshot = snapshotFor(entity);
+        return snapshot != null && snapshot.hasAny(slotType, items);
     }
 
     public static boolean hasAnyItemEquippedWithAnyTag(LivingEntity entity, String slotType, List<TagKey<Item>> tags) {
-        return INSTALLED && onRenderThread() && CuriosApi.getCuriosInventory(entity)
-                .map(handler -> handler)
-                .flatMap(inventory -> inventory.getStacksHandler(slotType))
-                .map(curiosHandler -> searchCuriosHandler(curiosHandler, itemStack -> {
-                    for (var tagKey : tags) {
-                        if (itemStack.is(tagKey)) {
-                            return true;
+        if (!INSTALLED) {
+            return false;
+        }
+        if (onRenderThread()) {
+            return CuriosApi.getCuriosInventory(entity)
+                    .map(handler -> handler)
+                    .flatMap(inventory -> inventory.getStacksHandler(slotType))
+                    .map(curiosHandler -> searchCuriosHandler(curiosHandler, itemStack -> {
+                        for (var tagKey : tags) {
+                            if (itemStack.is(tagKey)) {
+                                return true;
+                            }
                         }
-                    }
-                    return false;
-                }) != null)
-                .orElse(false);
+                        return false;
+                    }) != null)
+                    .orElse(false);
+        }
+        var snapshot = snapshotFor(entity);
+        return snapshot != null && snapshot.hasAnyTag(slotType, tags);
     }
 
     public static boolean hasAnyItemEquippedWithAllTag(LivingEntity entity, String slotType, List<TagKey<Item>> tags) {
-        return INSTALLED && onRenderThread() && CuriosApi.getCuriosInventory(entity)
-                .map(handler -> handler)
-                .flatMap(inventory -> inventory.getStacksHandler(slotType))
-                .map(curiosHandler -> searchCuriosHandler(curiosHandler, itemStack -> {
-                    for (var tagKey : tags) {
-                        if (!itemStack.is(tagKey)) {
-                            return false;
+        if (!INSTALLED) {
+            return false;
+        }
+        if (onRenderThread()) {
+            return CuriosApi.getCuriosInventory(entity)
+                    .map(handler -> handler)
+                    .flatMap(inventory -> inventory.getStacksHandler(slotType))
+                    .map(curiosHandler -> searchCuriosHandler(curiosHandler, itemStack -> {
+                        for (var tagKey : tags) {
+                            if (!itemStack.is(tagKey)) {
+                                return false;
+                            }
                         }
-                    }
-                    return true;
-                }) != null)
-                .orElse(false);
+                        return true;
+                    }) != null)
+                    .orElse(false);
+        }
+        var snapshot = snapshotFor(entity);
+        return snapshot != null && snapshot.hasAllTags(slotType, tags);
+    }
+
+    /**
+     * Captures this entity's visible Curios equipment for the workers submitted in the same frame.
+     * Must be called on the render thread before the animation worker is scheduled.
+     */
+    public static void captureSnapshot(LivingEntity entity) {
+        if (!INSTALLED || entity == null || !onRenderThread()) {
+            return;
+        }
+        try {
+            var snapshot = CuriosCompatInner.captureSnapshot(entity);
+            synchronized (SNAPSHOTS) {
+                if (snapshot == null) {
+                    SNAPSHOTS.remove(entity);
+                } else {
+                    SNAPSHOTS.put(entity, snapshot);
+                }
+            }
+        } catch (Throwable unavailable) {
+            synchronized (SNAPSHOTS) {
+                SNAPSHOTS.remove(entity);
+            }
+        }
+    }
+
+    private static CuriosSnapshot<Item, TagKey<Item>> snapshotFor(LivingEntity entity) {
+        synchronized (SNAPSHOTS) {
+            return SNAPSHOTS.get(entity);
+        }
     }
 
     public static void addMolangBinding(ContextBinding binding) {
