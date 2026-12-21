@@ -7,14 +7,7 @@ import org.jetbrains.annotations.NotNull;
 public final class BoneAbsolutePivot extends BoneParamFunction {
     @Override
     protected Vec3fStruct getParam(@NotNull BoneView bone) {
-        /*
-        if (!bone.isTracking()) {
-            bone.setTracking(true);
-        }
         return new BonePivotStruct(bone);
-        */
-        // TODO
-        return null;
     }
 
     private static final class BonePivotStruct extends Vec3fStruct {
@@ -26,23 +19,17 @@ public final class BoneAbsolutePivot extends BoneParamFunction {
 
         @Override
         protected float getX() {
-            // TODO
-            // return bone.getAbsolutePivotX();
-            return 0;
+            return bone.getPivotX();
         }
 
         @Override
         protected float getY() {
-            // TODO
-            // return bone.getAbsolutePivotY();
-            return 0;
+            return bone.getPivotY();
         }
 
         @Override
         protected float getZ() {
-            // TODO
-            // return bone.getAbsolutePivotZ();
-            return 0;
+            return bone.getPivotZ();
         }
     }
 }

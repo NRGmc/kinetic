@@ -35,16 +35,18 @@ public class LocalRoamingStruct implements Struct {
     @Override
     public void putProperty(int name, Object rawValue) {
         float value = ValueConversions.asFloat(rawValue);
+        boolean present = values.containsKey(name);
+        if (!present && names.size() >= MAX_SIZE) {
+            // Roaming is a bounded, best-effort wire scope. New names beyond the wire capacity
+            // are ignored instead of being stored without a change record or reported later.
+            return;
+        }
         float oldValue = values.put(name, value);
-        if (value == oldValue) {
+        if (present && value == oldValue) {
             return;
         }
 
         names.add(name);
-        if (names.size() > MAX_SIZE) {
-            return;
-        }
-
         changes.variables.put(name, value);
         dirty = true;
     }

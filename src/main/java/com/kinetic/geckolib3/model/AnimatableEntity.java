@@ -424,7 +424,8 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
         entityModelData.lerpedAge = entityTickCount + partialTicks;
         entityModelData.limbSwing = limbSwing;
         entityModelData.limbSwingAmount = limbSwingAmount;
-        entityModelData.isMoving =  (limbSwingAmount <= -getSwingMotionAniMathHelperreshold() || limbSwingAmount <= getSwingMotionAniMathHelperreshold());
+        entityModelData.isMoving = EntityModelData.movingFromLimbSwing(
+                limbSwingAmount, getSwingMotionAniMathHelperreshold());
 
         AnimationEvent<AnimatableEntity<TEntity>> event = this.reusableEvent;
         if (event == null) {

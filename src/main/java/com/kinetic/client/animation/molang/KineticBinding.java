@@ -79,7 +79,10 @@ public class KineticBinding extends ContextBinding {
         function("bone_rot", new BoneRotation());
         function("bone_pos", new BonePosition());
         function("bone_scale", new BoneScale());
-        function("bone_pivot_abs", new BoneAbsolutePivot());
+        var bonePivotAbs = new BoneAbsolutePivot();
+        function("bone_pivot_abs", bonePivotAbs);
+        // 旧模型内容使用的历史名称，与 kinetic.bone_pivot_abs 语义完全相同。
+        function("bone_absolute_pivot", bonePivotAbs);
         function("bone_color", new BoneRenderFunction.Color());
         function("bone_transparency", new BoneRenderFunction.Transparency());
         function("bone_glow", new BoneRenderFunction.Glow());

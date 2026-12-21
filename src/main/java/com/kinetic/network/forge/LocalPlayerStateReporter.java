@@ -86,10 +86,12 @@ final class LocalPlayerStateReporter {
         return true;
     }
 
-    private static Map<String, Float> roaming(Int2FloatMap values) {
-        if (values.size() > ProtocolLimits.MAX_ROAMING_VARIABLES) {
-            throw new IllegalArgumentException("roaming field count exceeds wire capacity");
-        }
+    /**
+     * Projects a roaming snapshot onto the wire contract. Local state can contain names written
+     * before a model was changed or values a script produced outside the finite F32 domain; those
+     * entries are omitted here rather than aborting the client tick/report chain.
+     */
+    static Map<String, Float> roaming(Int2FloatMap values) {
         var result = new HashMap<String, Float>();
         for (var entry : values.int2FloatEntrySet()) {
             var name = StringPool.getString(entry.getIntKey());
@@ -97,9 +99,12 @@ final class LocalPlayerStateReporter {
                     || name.getBytes(StandardCharsets.UTF_8).length
                     > ProtocolLimits.MAX_ROAMING_VARIABLE_NAME_BYTES
                     || !Float.isFinite(entry.getFloatValue())) {
-                throw new IllegalArgumentException("invalid roaming field for wire delivery");
+                continue;
             }
             result.put(name, entry.getFloatValue());
+            if (result.size() >= ProtocolLimits.MAX_ROAMING_VARIABLES) {
+                break;
+            }
         }
         return Map.copyOf(result);
     }

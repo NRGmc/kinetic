@@ -30,7 +30,7 @@ public class BoneSnapshot {
                 bone.getRotationZ() - bone.getInitialRotationZ());
         scale.set(bone.getScaleX(), bone.getScaleY(), bone.getScaleZ());
 
-        hidden = bone.areChildrenHidden();  // TODO
+        hidden = bone.areCubesHidden();
         childrenHidden = bone.areChildrenHidden();
     }
 

@@ -12,4 +12,12 @@ public class EntityModelData {
     public float rawHeadPitch;
     public float lerpedAge;
     public float lerpBodyRot;
+
+    /**
+     * Converts the walk-animation speed into the moving flag used by animation predicates.
+     * The animation speed can be negative during transitions, so the threshold is on magnitude.
+     */
+    public static boolean movingFromLimbSwing(float limbSwingAmount, float threshold) {
+        return Math.abs(limbSwingAmount) > threshold;
+    }
 }
