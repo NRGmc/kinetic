@@ -69,7 +69,6 @@ public final class ServerSelfTest {
                 failed += syncChecks(server);
                 failed += gd656PeekChecks(server);
                 failed += taczChecks(server);
-                failed += meleeChecks(level);
                 failed += lrThrowableChecks(server);
                 failed += perfChecks();
                 boolean previousProbeState = com.kinetic.hitbox.HitShapeProbe.enabled;
@@ -374,76 +373,6 @@ public final class ServerSelfTest {
         failed += check("卧姿：站立高度射线落空（身体已放平）", proneHigh == null);
 
         player.setPose(net.minecraft.world.entity.Pose.STANDING);
-        return failed;
-    }
-
-    /**
-     * 近战：必须真的打中模型才算命中。
-     *
-     * <p>判据用"同一射手、两种朝向"对照：
-     * 1. 正对目标 → 形状覆盖，放行；
-     * 2. 侧向打厚度缝隙（原版 AABB 能中、模型不能中）→ 必须否决。
-     * 只测第 2 条会与"玩家不在射线上"混淆，所以第 1 条必须同时成立。
-     */
-    private static int meleeChecks(net.minecraft.server.level.ServerLevel level) {
-        int failed = 0;
-        try {
-            var profile = new com.mojang.authlib.GameProfile(
-                    java.util.UUID.randomUUID(), "MeleeVictim");
-            net.minecraft.world.entity.player.Player victim =
-                    net.minecraftforge.common.util.FakePlayerFactory.get(level, profile);
-            victim.setPos(0.5, 100.0, 0.5);
-            victim.setPose(net.minecraft.world.entity.Pose.STANDING);
-            level.addFreshEntity(victim);
-
-            var aprofile = new com.mojang.authlib.GameProfile(
-                    java.util.UUID.randomUUID(), "MeleeAttacker");
-            net.minecraft.world.entity.player.Player attacker =
-                    net.minecraftforge.common.util.FakePlayerFactory.get(level, aprofile);
-            level.addFreshEntity(attacker);
-
-            // 1) 正对：放行
-            attacker.setPos(0.5, 100.0, -1.5);
-            attacker.setYRot(0f);
-            attacker.setXRot(0f);
-            failed += check("近战：正对目标时放行", 
-                    com.kinetic.hitbox.ProjectilePlayerHitQuery.meleeCovers(attacker, victim));
-
-            // 2) 侧向打厚度缝隙：原版 AABB 能中，模型不能中
-            // 缝隙必须在**胸腹高度**取：头部连帽子有 ±0.281 宽，而 AABB 半宽 0.3，
-            // 眼睛高度（1.62）的缝只有 0.019 宽，站姿近乎没有缝（实测形状照样覆盖）。
-            // 躯干只有 ±0.141 厚，侧向 0.2 的偏移就是一条 0.16 宽的真空隙。
-            // 所以视线略向下压到 y≈1.35 处横穿：
-            attacker.setPos(-1.5, 100.0, 0.7);
-            // 朝向必须同时写 yRotO/xRotO：视角向量按上一 tick 与当前值插值。
-            // 且 LivingEntity#getViewYRot 读的是 yHeadRot，不是 yRot——
-            // 只写 yRot 时实测视角仍是 0°（得到 (-0.064,0,0.998) 而不是 (1,0,0)）。
-            attacker.setYRot(-90f);
-            attacker.yRotO = -90f;
-            attacker.setYHeadRot(-90f);
-            attacker.yHeadRotO = -90f;
-            attacker.setXRot(7.7f);
-            attacker.xRotO = 7.7f;
-            var eye = attacker.getEyePosition();
-            var end = eye.add(attacker.getViewVector(1.0f).scale(3.5));
-            log("近战缝隙诊断 eye=" + eye + " end=" + end
-                    + " view=" + attacker.getViewVector(1.0f)
-                    + " attackerBB=" + attacker.getBoundingBox()
-                    + " yRot=" + attacker.getYRot() + "/" + attacker.yRotO
-                    + " pose=" + attacker.getPose() + "/" + victim.getPose()
-                    + " victimBB=" + victim.getBoundingBox());
-            boolean vanillaHits = victim.getBoundingBox().clip(eye, end).isPresent();
-            boolean shapeCovers = com.kinetic.hitbox.ProjectilePlayerHitQuery.meleeCovers(attacker, victim);
-            log("近战缝隙：原版AABB命中=" + vanillaHits + " 形状覆盖=" + shapeCovers);
-            failed += check("近战缝隙：原版 AABB 确实命中（对照有效）", vanillaHits);
-            failed += check("近战缝隙：形状不覆盖时必须否决", !shapeCovers);
-
-            retire(victim);
-            retire(attacker);
-        } catch (Throwable t) {
-            log("近战检查异常：" + t);
-            failed++;
-        }
         return failed;
     }
 
@@ -975,6 +904,23 @@ public final class ServerSelfTest {
             failed += check("TaCZ 静止玩家：未接管窄相在缝隙处确实命中（否决的对象存在）",
                     directGapHit != null);
             failed += check("TaCZ 静止玩家：中心射线不被形状误删", pathCentreHit != null);
+
+            // 单个玩家目标被形状否决后，同一线段后方的非玩家目标不能一起丢失。
+            // 缝隙射线穿过玩家 AABB（被形状否决），僵尸放在玩家后方沿同一射线更远处。
+            var behind = net.minecraft.world.entity.EntityType.ZOMBIE.create(level);
+            try {
+                behind.moveTo(1.5, 100.0, 0.7);
+                behind.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+                level.addFreshEntity(behind);
+                Object pathBehind = find.invoke(null, shooter, gapFrom, gapTo);
+                log("TaCZ 单目标：玩家在前被否决后，后方僵尸命中="
+                        + (pathBehind != null) + " entity=" + entityOf(pathBehind)
+                        + " branch=" + com.kinetic.hitbox.HitShapeProbe.lastBranch);
+                failed += check("TaCZ 单目标：玩家被否决后继续命中后方非玩家目标",
+                        pathBehind != null && entityOf(pathBehind) == behind);
+            } finally {
+                retire(behind);
+            }
 
             // 多目标路径（穿透枪）：同一个候选集合、同一套形状语义。
             try {
@@ -1895,7 +1841,7 @@ public final class ServerSelfTest {
     }
 
     /**
-     * 端到端：真的射一箭出去，看玩家掉不掉血。
+     * 端到端：真的射一箭出去，断言目标猪受到预期伤害。
      *
      * <p>前面所有断言都是直接调 {@code ProjectileUtil}，证明的是"工具函数算得对"。
      * 这条才证明"游戏里打得死人"：箭作为实体自己飞、自己 tick、自己走命中回调、
@@ -1911,39 +1857,36 @@ public final class ServerSelfTest {
             net.minecraft.world.entity.animal.Pig target =
                     net.minecraft.world.entity.EntityType.PIG.create(level);
             target.setPos(0.5, 100.0, 0.5);
-            target.setHealth(20.0f);
+            target.setHealth(target.getMaxHealth());
             level.addFreshEntity(target);
 
             net.minecraft.world.entity.projectile.Arrow arrow =
                     new net.minecraft.world.entity.projectile.Arrow(
                             net.minecraft.world.entity.EntityType.ARROW, level);
-            arrow.setPos(0.5, 100.9, -4.0);
+            arrow.setPos(0.5, 100.45, -4.0);
             arrow.setNoGravity(true);
             arrow.shoot(0.0, 0.0, 1.0, 3.0f, 0.0f);
-            arrow.setBaseDamage(5.0);
+            // 伤害 = ceil(命中当刻速度 × baseDamage)：3 格/秒经过 0.99 阻尼后为 2.97，
+            // baseDamage=1 时恰好 3 点，既不致死又能区分"命中"与"未命中"。
+            arrow.setBaseDamage(1.0);
             level.addFreshEntity(arrow);
 
             float before = target.getHealth();
-            // 固定 tick 60 次（3 秒）：箭从 z=-4 以 3 格/秒飞过玩家，60 次足够穿过。
-            // 不用 isInGround()——该访问器在 1.20.1 不是公开 API。
             log(String.format("t=0  pos=%s  delta=%s", arrow.position(), arrow.getDeltaMovement()));
-            for (int i = 0; i < 60; i++) {
+            for (int i = 0; i < 60 && !arrow.isRemoved() && target.getHealth() == before; i++) {
                 arrow.tick();
                 if (i < 5) {
-                    log(String.format("t=%d pos=%s delta=%s", i + 1, arrow.position(),
-                            arrow.getDeltaMovement()));
+                    log(String.format("t=%d pos=%s delta=%s",
+                            i + 1, arrow.position(), arrow.getDeltaMovement()));
                 }
             }
             float after = target.getHealth();
-            log(String.format("端到端 箭最终 z=%.2f，目标血量 %.1f→%.1f",
-                    arrow.getZ(), before, after));
-            // 本用例还没跑通：箭朝 -Z 飞了（z=-4 → -14.29），方向与 setDeltaMovement(0,0,3) 相反，
-            // 需要先搞清 Arrow#tick 在手动 tick 下的方向来源。在那之前**不写成断言**，
-            // 否则要么逼我为了绿而改判据，要么让套件长期红着——两种都是坏结果。
-            // 仍未结算伤害：改成生存模式后结果逐位不变，说明不是创造模式的问题。
-            // 但追踪显示箭在 t=2 时 delta 由 +2.97 翻成 -0.294（恰为 ×-0.1 的反弹），
-            // 即**箭确实接触到了玩家**，只是命中未转化为伤害。
-            // 在搞清 canHitEntity / 伤害结算为何被拒之前，不写成断言。
+            log(String.format("端到端 箭最终 z=%.2f removed=%s，目标血量 %.1f→%.1f",
+                    arrow.getZ(), arrow.isRemoved(), before, after));
+            failed += check("端到端：箭命中后目标血量下降（伤害结算 oracle）", after < before);
+            failed += check("端到端：非致死 baseDamage 下目标仍存活且伤害为 3",
+                    after > 0f && after == before - 3.0f);
+            failed += check("端到端：箭命中后已被世界移除", arrow.isRemoved());
 
             retire(target);
             retire(arrow);

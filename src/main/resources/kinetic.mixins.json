@@ -37,7 +37,6 @@
     "LrThrowableItemEntityMixin",
     "TaczEntityUtilMixin",
     "TaczHitboxHistoryMixin",
-    "TaczBulletSpawnMixin",
-    "MeleeAttackMixin"
+    "TaczBulletSpawnMixin"
   ]
 }
