@@ -4,7 +4,6 @@
 - Select: 动画输入来源、整体表现与逻辑因果关系
 - Needs:
   - 远端与本地补充输入: [DD.game-state-plus-mod-projection](player-state-sync.md#ddgame-state-plus-mod-projection)
-  - 更换采样策略: [DD.explicit-support-is-stable](model-compatibility.md#ddexplicit-support-is-stable)
   - 受限设备降低呈现更新频率: [DD.high-end-quality-with-basic-availability](device-quality.md#ddhigh-end-quality-with-basic-availability)
 - Landing:
   - [architecture](../../architecture/animation/entity-and-frame-state.md#时间与更新频率)

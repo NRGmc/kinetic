@@ -6,7 +6,7 @@
 >
 > **这是内部测试版。问题多、历史包袱重、文档与实现存在漂移，且包含大量 AI 辅助生成代码。不要默认可用于生产、重要存档或公开发布。**
 >
-> 快照基线：仓库根 `HANDOVER.md` 给出的当前检出，分支 `exp/player-ragdoll`，代码基线提交 `9c40ec7`。本文件提交后，最新提交号会变化；先运行 `git status --short --branch` 和 `git log -1 --oneline`，不要机械沿用旧哈希。
+> 快照基线：仓库根 `HANDOVER.md` 给出的当前检出，分支 `exp/player-ragdoll`，代码基线提交 `49dafb4`。本文件提交后，最新提交号会变化；先运行 `git status --short --branch` 和 `git log -1 --oneline`，不要机械沿用旧哈希。
 
 ---
 
@@ -30,14 +30,17 @@
 
 ## 1. 项目是什么，为什么存在
 
-KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为 `3.0-dev-forge+mc1.20.1`，核心目标是把玩家、投射物、载具及部分联动内容替换为基岩版风格模型和动画，并处理：
+KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为 `3.0-dev-forge+mc1.20.1`。当前产品定位是原版风格动画模组：只提供并替换随模组构建发布的 `2_steve` / `1_alex` 两个内置玩家模型及其动画、声音和联动表现；玩家不能添加、导入、选择、导出或分发自定义模型，也不需要支持外部 raw/legacy 模型格式。皮肤类型自动决定宽/细内置模型。
 
-- raw / archive / 当前 `.mxc` 模型的解析、校验、转换、缓存与生命周期；
-- 模型目录、按需资源分发、玩家/实体状态同步和 exact-connection session；
-- Java 动画控制器、Molang、骨骼输出与模型声音；
-- native 图像、archive、bake / extract / CPU vertex render 能力；
-- 玩家、载具、TaCZ、ParCool、Quick Skin、Real Camera、Ragdollified 等联动；
-- 实验性的逐骨骼投射物命中、玩家布娃娃、相机绑定、受伤外观等功能。
+仓库中仍保留大量早期自定义模型平台实现，包括 raw/archive/`.mxc` 解析、模型 catalog、按需分发、授权、exact-connection session 和 legacy importer 等。这些属于待清理或内部迁移代码，**不是当前产品能力或交付承诺**；产品契约以[产品范围](product-decisions/README.md#当前产品范围)为准。
+
+当前产品相关代码与能力包括：
+
+- 内置玩家模型渲染、动画控制器、Molang、骨骼输出与模型声音；
+- native 图像、bake / extract / CPU vertex render 能力（仅使用仓库预编译制品）；
+- 玩家、TaCZ、ParCool、Quick Skin、Real Camera、Ragdollified 等视觉联动；
+- 实验性的逐骨骼投射物命中、玩家布娃娃、相机绑定、受伤外观等功能；
+- 玩家/实体动画状态同步及对应的协议路径。
 
 项目正在从旧版“C++ 同时拥有模型业务、同步、加密和渲染”的深耦合架构迁移到“**Java 拥有业务与权威状态，native 只提供可替换计算能力**”。背景和迁移理由见[迁移概览](migration-overview.md)，运行职责见[架构总览](architecture/README.md)与[运行模型](architecture/runtime-model.md)。
 
@@ -143,21 +146,23 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 ## 4. 问题清单（本项目最重要的交接部分）
 
-### 4.1 已确认的高优先级实现问题或契约冲突
+### 4.1 已确认的高优先级实现问题、契约状态或范围裁决
 
 以下不是“可能发生”，而是当前源码/明确证据已经能确认的事实。修复前仍应写最小复现，避免只修表象。
 
+表中已标记为“按产品范围关闭”的条目不再作为修复任务；保留事实与证据供查阅，不要因旧判断重新扩大产品范围。
+
 | ID | 类型 | 当前事实与影响 |
 |---|---|---|
-| D-01 | **[缺陷/阻塞：跨平台 native 制品] legacy v3 产品导入被明确拒绝** | `ModelSourceDiscovery` 将带 BOM 的 v3 分类为 `LEGACY_ARCHIVE`，`ModelSourceResolver.resolve` 直接抛出不支持；生产 catalog 只注入 `RawModelImporter`，`LegacyModelImporter` 无生产调用方。native 源码已在 GitHub 定位：`456123739/YesSteveModel-Native` 含 `modules/legacy` 与 `modules/lib-jni/src/legacy` 的 `nImport/nRelease`，其 CI 只构建 Windows x64；`NRGmc/YesSteveModel-Native-fork` 当前 HEAD `83ac875` 已移除 legacy，父提交 `04b1491` 仍保留。源码 JNI 描述符为 `com/elfmcys/ysm/natives/...`，KINETIC 制品需 `com/kinetic/natives/...`（build.md 记载字符串改写流程）。当前 `kinetic.dll` 含 legacy 注册串，仓库 Linux `libkinetic.so` 不含 legacy 符号。恢复需要：恢复 legacy 源码并增加 Linux/Android native 构建与制品、按 KINETIC 包名改写描述符与 SONAME、用真实 v3 语料打开 resolver 并做 Java staging→catalog→load 端到端验证；这是 native 构建/制品条件，不是 Java 单侧可完成。 |
+| D-01 | **[已按产品定位关闭：不开放自定义模型] legacy v3 产品导入被拒绝** | 当前产品只含随模组发布的内置 `2_steve` / `1_alex`，不提供自定义模型导入；legacy v3 拒绝是范围边界而不是缺陷，也不要求重建 native。上游 native 源码调研（Windows-only CI、fork 头部移除 legacy、JNI 包名与 Linux 符号差异）保留在[构建指南](build.md#native-与-legacy-边界)中，作为未来恢复时的背景；本仓 native 制品本轮未改动。 |
 | D-02 | **[已裁决并修复] 近战形状门控越界** | human 已裁决按产品 `DD.rendering-only-replacement` / `BC.visual-size-does-not-change-physics` 移除近战越界门控：已删除 `MeleeAttackMixin`、其 `kinetic.mixins.json` 注册与 `ProjectilePlayerHitQuery.meleeCovers`，近战恢复原版逻辑；相关自检/文档已同步。仍需真实客户端近战回归。 |
 | D-03 | **[已修复] `EntityModelData.isMoving` 比较符号错误** | 已改为 `Math.abs(limbSwingAmount) > threshold`（`EntityModelData.movingFromLimbSwing`），负速度回摆不再误判 moving；阈值边界与负值单测覆盖。`CtrlBinding.isMoving` 仍是独立实现。 |
 | D-04 | **[已修复] 骨骼自身隐藏与子节点隐藏被混写** | `BoneSnapshot.copyFrom` 的 `hidden` 改读 `bone.areCubesHidden()`，`childrenHidden` 保持 `areChildrenHidden()`；新增双通道独立性单测。 |
 | D-05 | **[已修复] `kinetic.bone_pivot_abs` 空实现** | `BoneAbsolutePivot` 现返回 `BoneView` 的模型空间 pivot 分量（模型像素单位，不叠加父级动画变换）；旧名称 `kinetic.bone_absolute_pivot` 已注册为同一函数。定向单测覆盖 pivot 分量与新旧注册名。 |
-| D-06 | **[已裁决：明确丢弃] raw visible bounds 被丢弃** | 用户裁决：不扩展当前模型表示，明确记录为 inert 输入。`GeometryDescription` 读取三字段但转换器不写入当前 `GeoProperties`/模型，无渲染、剔除或相机 consumer；已写入[资产与验证](standards/model-schema/assets-and-validation.md#geometry)、转换架构与格式已知问题。未来支持需新 schema version。 |
+| D-06 | **[已按产品范围关闭：inert 输入] raw visible bounds 被丢弃** | 用户裁决：不扩展当前模型表示，明确记录为 inert 输入。`GeometryDescription` 读取三字段但转换器不写入当前 `GeoProperties`/模型，无渲染、剔除或相机 consumer；已写入[资产与验证](standards/model-schema/assets-and-validation.md#geometry)、转换架构与格式已知问题。当前产品不支持 raw/自定义导入，该限制不构成产品缺口；未来支持需新 schema version。 |
 | D-07 | **[已修复] TaCZ 单目标否决后丢掉后方非玩家目标** | `TaczHitResolver.single` 在原玩家命中被否决/过滤后，按 TaCZ 同样的候选盒、过滤与固定 AABB 窄相补查后方非玩家目标，并与玩家模型命中比较距离；TaCZ 自检新增“玩家在前、僵尸在后”场景。仍需真实枪击验收。 |
-| D-08 | **[已裁决：未接线不承诺] RenderStateModifier 扩展只有声明** | 用户裁决：先标为未接线、不承诺公共 API。类型与注册事件仍存在，生产路径不发布 `RegisterRenderStateModifierEvent`、不调用 `modifier.apply()`；Javadoc、接入架构与渲染已知问题已标注。`@ParallelInvoke("entity")` 不作为已接通证据。 |
-| D-09 | **[native 缺陷/阻塞：需重建制品] 渲染失败会丢当前模型输出** | Java `GeoModelState.extract()` 先 `invalidate()`，native extract 返回 false 后不重试；native render 失败没有 `VertexConsumer` fallback。native 源码在 `YesSteveModel-Native-fork`（`modules/gfx/src/renderer/model_state_impl.inc` 的 `ModelState::Extract` 开始时 `valid_ = false`，失败/异常路径不会恢复上一有效状态；`modules/lib-jni/src/render/model_state.cc` 暴露 `nExtract`）。修复需改 native 并重建/替换各平台制品（现有 CI 仅 Windows x64），不能靠改 Java 注释宣称解决。 |
+| D-08 | **[已裁决：未接线不承诺，不构成当前产品阻塞] RenderStateModifier 扩展只有声明** | 用户裁决：先标为未接线、不承诺公共 API。类型与注册事件仍存在，生产路径不发布 `RegisterRenderStateModifierEvent`、不调用 `modifier.apply()`；Javadoc、接入架构与渲染已知问题已标注。`@ParallelInvoke("entity")` 不作为已接通证据。 |
+| D-09 | **[已按产品范围关闭：不重建 native] 渲染失败会丢当前模型输出** | 事实仍保留为上游 native 源码风险：`ModelState::Extract` 失败路径不恢复上一有效状态，当前预编译制品无法从本仓源码重新构建。用户已裁决当前产品不为此重建或替换 native；不将现有二进制视作待修复交付阻塞，也不以 Java 注释宣称该风险已消失。若未来开放 native 重建，再按上游源码现实处理。 |
 | D-10 | **[已修复] roaming 32-bit 短键碰撞；单变量删除明确不支持** | 按用户裁决：`Hash256.roamingHash()` 改为返回 `word0`（前 8 bytes，64-bit），`RoamingState.model_key` 由 `fixed32` 改为 `fixed64`；客户端/服务端存储、planner、reporter、服务器属性跟踪与测试全部改为 long 键，协议提升为 `0.5.0-unstable` 并同步标准/文档/golden。FULL 仍 reset/replace、DELTA 仅 merge；单变量删除不支持，只保留整命名空间 `clearRoamingVars()`。 |
 | D-11 | **[已按裁决新增位移移动轴] 徒步玩家的服务端输入轴不是权威移动量** | 按用户裁决：保留旧 `kinetic.xxa/yya/zza`（仍来自服务端 `ServerPlayer` 轴，徒步不可靠），新增 `kinetic.move_forward` / `kinetic.move_strafe` 由逐 tick 水平位移与视图偏航推算（旧名 `input_vertical` / `input_horizontal` 同源）；`CtrlBinding.run` 已用 `MovementFacts`。新变量只给方向分量，不还原真实输入幅度、跳跃或潜行；未新增协议字段。 |
 | D-12 | **[已按裁决使用短时保持] 死亡相机在布娃娃接管让位时可能失效** | 用户裁决：保留上一次有效绑定一小段时间。`RealCameraBindingInner` 已有 `HOLD_NANOS = 150_000_000L` 的 `recentOrEmpty()`：绑定源为空时按相机实体 UUID 与时间窗复用上一有效 `BindResult`，超时/换相机实体/持续失败交回 Real Camera 自身兜底；无更长静态回退源。已补源码护栏测试；真实 Ragdollified + Real Camera 客户端组合仍未实机验收。 |
@@ -171,9 +176,11 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | D-20 | **[已修复] 伤口 RenderType 缓存漏掉 cull 配置** | 缓存键改为 (texture, cull)，深度档分表；热切换 `CullBackFaces` 会得到对应裁剪状态的实例。新增缓存键单测与源码护栏。 |
 | D-21 | **[已修复] 65+ roaming 名称会在客户端报告链抛出未捕获异常** | `LocalRoamingStruct` 达到 64 个名称后拒绝新名称（不再写 values，也不漏记已有名称的变更），零值新名称仍会记录；`LocalPlayerStateReporter` 过滤空/超长名称与非有限值并截断到 64，不再抛异常。新增 64/65 名称与报告过滤单测并通过变异验证；真实客户端链未实机。 |
 
-### 4.2 格式、Schema、legacy 与音频
+### 4.2 格式、Schema、legacy 与音频（残留实现记录）
 
-详细原文：[格式、Schema 与编解码问题](status/known-issues/format-and-schema.md)。以下与 D-01/D-06 合并后构成当前清单。
+详细原文：[格式、Schema 与编解码问题](status/known-issues/format-and-schema.md)。D-01/D-06 已按产品范围关闭；以下保留格式与 legacy 残留实现的旧问题记录。
+
+当前产品不开放自定义或 legacy 模型导入；下面是仓库保留代码的格式风险记录，不是当前产品交付阻塞。
 
 | ID | 类型 | 问题或边界 |
 |---|---|---|
@@ -193,9 +200,11 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | F-14 | [缺陷/图像门禁缺口] | Java producer 写 `frame_count=1`，但 consumer 未检索到对应校验；`ChunkImageSource` 对已知格式未先核对 RGBA 精确长度和解码后实际宽高。native 可能进一步拒绝，因源码缺席，既不能断言畸形文件最终必被接受，也不能宣称 portable image profile 已完整验证。 |
 | F-15 | [供应链/验证边界] | 预编译 DLL/SO 对应的上游 native 源提交、是否含可用 legacy `nImport`、以及外部 185/778 等语料数字无法由当前源码树独立确认；发布或修复 native 前必须补齐制品 provenance 和校验。 |
 
-### 4.3 网络、同步与协议
+### 4.3 网络、同步与协议（含残留分发实现）
 
 详细原文：[网络与同步问题](status/known-issues/network.md)。该文件混有历史预算记录，必须结合本节和源码读。
+
+当前产品仍需玩家动画状态同步；模型目录、下载、授权和模型会话分发不属当前产品，以下相关条目只用于解释残留实现。
 
 | ID | 类型 | 问题或边界 |
 |---|---|---|
@@ -211,16 +220,18 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 **已修或已接通、不要再按旧文档当现状：** 内置 default animation 契约已在 exact-build 下本地补齐，当前预算是 3 个集合并有 `builtinJoinPayloadFitsThreePacketsAndOneKilobyte` 门禁；remote activation 已有 `Deferred` 和 `ensureActivated`，不是“加入即请求所有 metadata”。`network-baseline.md` 和 `network-bandwidth-budget.md` 中 366 包、18.4 KB、全量 activation 等表格多为 P1/P2/P3 历史过程。
 
-### 4.4 模型目录、资源与所有权
+### 4.4 模型目录、资源与所有权（残留实现记录）
 
 详细原文：[模型管理问题](status/known-issues/model-management.md)。
+
+当前产品只从 jar 内加载内置 `2_steve` / `1_alex`；目录、远端模型和用户来源管理不属当前产品，以下条目不是当前产品交付阻塞。
 
 | ID | 类型 | 问题或边界 |
 |---|---|---|
 | M-01 | [风险] | 目录观察、大目录、多进程 prune、广泛 reload、长期资源/图片回收未独立验收；局部 LRU/Cleaner 测试不是长期无泄漏证明。 |
 | M-02 | [风险] | 真实 LAN/集成 server 的模型切换、共享 target demand、在线 delta、授权矩阵、动画资产、pack cover、重连组合仍缺完整机器可判定验证。 |
 | M-03 | [缺口] | `/kinetic export` 用户命令已删除，内部 export/offscreen readback/encode 管线仍在；其真实 Forge 视觉、失败矩阵、长期空间和最坏成本没有产品入口验收。 |
-| M-04 | [缺口/产品现状] | 模型列表、贴图、下载、配置等浏览/选择 GUI 已删除。模型导入主要是 models 目录扫描；当前选择入口有限，不要假设存在“导入自定义模型窗口”。 |
+| M-04 | [非当前产品能力] | 当前产品不开放自定义模型导入，也没有模型列表、贴图、下载、配置等浏览/选择 GUI；皮肤只自动选择内置 `2_steve` / `1_alex`。残留目录扫描入口只属于旧实现，不是支持渠道。 |
 | M-05 | [风险] | 低内存、退出过程、render-thread 销毁、native/buffer 兜底无双释放和及时回收未实机验证；Cleaner 是兜底而非确定生命周期。 |
 
 ### 4.5 动画、Molang 与线程
@@ -345,7 +356,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | 位置 | 当前警戒 |
 |---|---|
 | 旧 `docs/future/HANDOVER.md` | 原来是 2026-12-06 的受击箱专题，含旧分支、旧测试数、已修问题和未修近战说明。现由本文件取代，不再作为第二份交接权威。 |
-| `docs/architecture/asset-pipeline/conversion-and-export.md`、`docs/migration-overview.md`、`docs/status/support-and-verification.md`、`docs/status/known-issues/format-and-schema.md` | 本轮已改为“当前拒绝；native 源码存在但跨平台 legacy 制品缺失”，仍以交接 D-01 为当前状态。 |
+| `docs/architecture/asset-pipeline/conversion-and-export.md`、`docs/migration-overview.md`、`docs/status/support-and-verification.md`、`docs/status/known-issues/format-and-schema.md` | 已同步“当前产品不开放自定义/legacy 模型导入，不要求恢复 native”；相关正文仍保留旧实现细节，仅用于解释残留代码。 |
 | `docs/status/known-issues/network.md`、`docs/status/network-baseline.md`、`docs/future/network-bandwidth-budget.md` | 混合 P1/P2/P3 前后数据与“当前”措辞。363 包、全量 metadata activation、预览 GUI/协议仍存在等旧描述必须对照当前源码，见 N 节。 |
 | `docs/architecture/README.md` | 仍列 client presentation、`ClientAssetBatch`、UI 数据流等旧入口；GUI/协议已部分退役，不能按图推断现有页面。 |
 | `docs/status/known-issues/rendering.md` 的枪械 LOD 段 | 多属于已移到 `todo/gun-lod` 的休眠实现，不是当前 JAR 主链。 |
@@ -446,7 +457,7 @@ LR 自检还需 `KINETIC_LR_TEST_MAVEN` 指向包含 `test.local:lrtactical:0.4.
 ### 第一层：先解决权威冲突和明确错误
 
 - ~~human 仲裁 D-02 近战~~：已裁决移除门控，见 D-02 行。
-- D-01 仍阻塞：native 源码已定位（原始仓库含 legacy，fork 当前头部已移除；CI 仅 Windows 且 Linux 制品无 legacy 入口），需要恢复 legacy 源码并产出跨平台制品、按 KINETIC 包名改写描述符，再用真实 v3 语料验证；不能继续写“已接通”。
+- ~~D-01~~：已按产品定位关闭。当前产品不开放自定义模型或 legacy v3 导入，不要求恢复 native；保留 build.md 的上游调研作为未来恢复背景。
 - ~~D-21 的 64/65 名称测试与有界报告修复~~：已完成，64 上限拒绝新名称、报告链过滤限额，见 D-21/A-20。D-10 已扩为 64-bit 模型键并明确单变量删除不支持。
 - ~~D-03、D-04、D-05 的定向测试与修复~~：已完成，见各行。D-06 已裁决明确丢弃 visible bounds，并写入兼容/标准文档。
 - ~~D-07 的“玩家在前、非玩家在后”回归与后继搜索~~：已完成，TaCZ 自检已加场景。
@@ -489,12 +500,13 @@ LR 自检还需 `KINETIC_LR_TEST_MAVEN` 指向包含 `test.local:lrtactical:0.4.
 
 最近一段工作对应基线 `86ab894 docs: prepare whole-project agent handover` 之后的接手轮：
 
+- 按用户裁决将产品定位收窄为仅内置 `2_steve` / `1_alex` 的原版风格动画模组：自定义模型导入、选择、独立制品、兼容与分发撤出当前范围，D-01/D-06/D-08/D-09 按范围关闭，D-10/D-11 保留；
 - 已按用户裁决移除越界近战门控，恢复原版近战（D-02）；
 - 已修 D-21/A-20、D-03、D-04、D-05、D-07、D-13、D-14、D-15、D-16～D-20，并为有界纯逻辑补了定向/变异可红测试；
-- D-01 legacy v3 仍被生产 resolver 拒绝，Linux native 制品缺 `nImport/nRelease` 且无 native 源码，记录为阻塞；
-- 本轮验证：全量 `1068/0/0/12`、`ragdollPhysicsTest` 36/0、`processorTest` 11/0、无 TaCZ 自检 `TOTAL=81 FAIL=0`、TaCZ 自检 `TOTAL=405 FAIL=0`、文档检查通过；GD/LR/独立 addon 未在本轮重跑。
+- D-01：按用户裁决关闭为产品范围边界（只保留内置 `2_steve`/`1_alex`，不开放自定义/legacy 导入，不重建 native）；
+- 本机强制重跑（2026-12-22 文档轮）：全量 `1072/0/0/12`、`ragdollPhysicsTest` 36/0、`processorTest` 11/0、无 TaCZ 自检 `TOTAL=81 FAIL=0`、TaCZ 自检 `TOTAL=405 FAIL=0`、`build -x test` 成功（JAR 17,969,633 字节，SHA-256 `a6da53e7318ef48dbc54add2f5949ff0b3c2ccffff35272245e4c5f04d2edd6a`）、文档检查通过；GD/LR/独立 addon 未在本轮重跑。
 
-这些结果只说明对应离线/专用服务器断言通过。**下一步优先检查真实客户端伤害、开火/换弹姿态、多模组组合与实机 GPU；不要重复已修项，也不要为 D-01 改产品契约而不经 human 裁决。**
+这些结果只说明对应离线/专用服务器断言通过。**下一步优先检查真实客户端伤害、开火/换弹姿态、多模组组合与实机 GPU；不要重复已修项。若要重新开放自定义模型、legacy 导入或模型分发，需要 human 重新裁决产品范围。**
 
 ---
 

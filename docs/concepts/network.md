@@ -1,5 +1,7 @@
 # 网络系统
 
+当前产品仍使用同一 Forge 网络通道同步玩家/实体动画状态；模型 session、catalog、授权与资产分发不属当前产品。本页其余内容描述仓库保留实现，不是当前产品承诺（见[产品范围](../product-decisions/README.md#当前产品范围)）。
+
 KINETIC 在 Forge connection 上使用一条 `EventNetworkChannel`，同步模型 session、catalog、资产、玩家与 entity 状态以及控制事件。Server 是远端 catalog、grants、selection 和玩家状态的权威；client 只有在完整验证后才发布远端目录或资源。
 
 ```mermaid

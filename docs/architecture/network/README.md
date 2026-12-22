@@ -2,6 +2,8 @@
 
 > **适用问题**：连接与会话、消息路由、目录同步、资产分发和玩家状态裁决；**不包含**：wire 字段定义、模型解析和渲染资源内部布局。
 
+当前产品仍使用玩家/实体动画状态路径，但模型目录、下载、授权和联网模型分发不属当前产品（见[产品范围](../../product-decisions/README.md#当前产品范围)）；本页的 model session、catalog 与分发段落只解释仓库保留实现。
+
 当前网络以一个 Forge `EventNetworkChannel` 承载 model session、typed model distribution、玩家/entity 状态和控制消息。`NetworkHandler` 是唯一 frame/消息注册入口；exact connection 拥有 session 与 inbound transfer retirement；一个 server-global `ResourceDispatchWorker` 独占所有 accepted physical transmission。
 
 ```mermaid

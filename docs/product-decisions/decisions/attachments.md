@@ -4,7 +4,6 @@
 - Select: 原版附着层、定位组零缩放与自有几何替换
 - Needs:
   - 姿态继承: [DD.hierarchical-bone-animation](bone-and-controller.md#ddhierarchical-bone-animation)
-  - 明确支持的自定义技巧: [DD.explicit-support-is-stable](model-compatibility.md#ddexplicit-support-is-stable)
   - 附着与本体透明穿插: [DD.attachment-order-is-creator-tunable](transparency-scope.md#ddattachment-order-is-creator-tunable)
 - Landing:
   - [architecture](../../architecture/rendering/frame-execution.md#层级遍历与可见性)

@@ -1,8 +1,10 @@
 # REQ.portable-model-artifact
 
-- Claim: 创作者和玩家必须能用独立制品分享完整模型定义，使用方可以取得所需内容而不依赖原作者的 raw 文件目录。
-- Decision-status: Complete
-- Motivation: [PG.creator-controlled-content](../shared.md#pgcreator-controlled-content); [PG.shared-multiplayer-presentation](../shared.md#pgshared-multiplayer-presentation)
+- Claim: 不适用当前产品：KINETIC 不向玩家提供可导入、导出或分享的独立模型制品或 raw 来源目录；当前只有随模组构建发布的内置模型资源。
+- Decision-status: Superseded
+- Motivation: [PG.maintainable-open-mainline](../shared.md#pgmaintainable-open-mainline)
+
+以下决策包仅解释仓库中尚未移除的旧实现，不是当前产品义务。
 
 ## Select
 

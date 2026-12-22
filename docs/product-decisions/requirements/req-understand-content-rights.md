@@ -1,8 +1,10 @@
 # REQ.understand-content-rights
 
-- Claim: 玩家、创作者和分发者能够区分模组与模型的权利和许可，并获知制作组对模型内容、交易及保密性的责任边界。
-- Decision-status: Complete
-- Motivation: [PG.creator-controlled-content](../shared.md#pgcreator-controlled-content); [PG.maintainable-open-mainline](../shared.md#pgmaintainable-open-mainline)
+- Claim: 不适用当前产品：KINETIC 不提供自定义模型的许可声明、创作者署名、交易或内容责任告知流程；随模组发布的内置资产仍按各自许可证声明处理，详见仓库根目录的许可与 NOTICE 说明。
+- Decision-status: Superseded
+- Motivation: [PG.maintainable-open-mainline](../shared.md#pgmaintainable-open-mainline)
+
+以下决策包仅解释仓库中尚未移除的旧实现，不是当前产品义务。
 
 ## Select
 

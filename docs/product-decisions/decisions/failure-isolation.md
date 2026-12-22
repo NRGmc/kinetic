@@ -5,7 +5,6 @@
 - Needs:
   - 模型会话版本或验证失败: [BC.version-failure-is-session-local](session-failure.md#bcversion-failure-is-session-local)
   - 判断可选联动的具体降级或人工例外: [BC.incompatible-integration-is-optional](integration-risk.md#bcincompatible-integration-is-optional)
-  - 处理本地来源或缓存失败: [DD.user-model-sources-are-readonly](artifact-storage.md#dduser-model-sources-are-readonly)
   - 涉及目标呈现降级: [DD.default-model-is-reliability-baseline](model-fallback.md#dddefault-model-is-reliability-baseline)
   - 涉及默认兜底本身失败: [CON.default-failure-exception](../shared.md#condefault-failure-exception)
 - Landing:

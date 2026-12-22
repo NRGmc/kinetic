@@ -9,7 +9,7 @@
 
 ## SCN.ordinary-mod-failure
 
-- Claim: 添加有问题的自定义模型、热加载、联网失败和可选联动版本不匹配属于需要隔离失败的日常使用场景；正常模型资产分发也会与游戏业务竞争网络资源。
+- Claim: 模组版本更新、联机状态同步失败、动画运行异常和可选联动版本不匹配属于需要隔离失败的日常使用场景；后台加载与渲染工作会与游戏业务竞争资源。
 - Motivation: [PG.preserve-host-gameplay](../shared.md#pgpreserve-host-gameplay)
 
 ## Select

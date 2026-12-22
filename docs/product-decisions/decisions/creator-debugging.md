@@ -1,5 +1,6 @@
 # creator-debugging
 
+- Disposition: superseded — 当前产品不包含自定义模型相关能力；本页仅用于解释仓库中尚未移除的旧实现，不是当前产品义务（见[产品范围](../README.md#当前产品范围)）。
 - Requirement: [REQ.create-and-select-models](../requirements/req-create-and-select-models.md#reqcreate-and-select-models)
 - Select: 游戏内模型与动画调试反馈
 - Needs:

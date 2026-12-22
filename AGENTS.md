@@ -1,6 +1,6 @@
 # 项目说明
 
-KINETIC 是 Minecraft Java 模组，用于将玩家、投射物和载具模型替换为基岩版模型。
+KINETIC 是 Minecraft Java 模组，当前产品定位是原版风格动画模组：只提供随模组发布的 `2_steve` / `1_alex` 两个内置玩家模型，不开放玩家导入、创建、选择或分发自定义模型。产品范围见[产品决策](docs/product-decisions/README.md#当前产品范围)。
 
 ## 项目文档
 [文档入口](docs/README.md)

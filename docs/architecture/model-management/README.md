@@ -2,6 +2,8 @@
 
 > **适用问题**：模型来源、目录与激活发布、资源取得、cache、lease 和失败隔离；**不包含**：容器字段、网络 frame 与动画或顶点算法。
 
+当前产品只从模组 jar 加载内置 `2_steve` / `1_alex` 两个玩家模型，不开放自定义模型导入或联网分发；本页的 catalog、远端 activation、授权与资源回收机制属于仓库保留实现（见[产品范围](../../product-decisions/README.md#当前产品范围)）。
+
 进程级 local catalog 持有跨游戏存续的已验证内容；client 与 game server 各自持有 session 投影和 runtime resource owner。连接到支持 KINETIC 的 server 后，client 先原子切换到 lean `RemotePublicationSnapshot` authority，再以 `ActivationSnapshot` 隔离每个 entry 的 Pending、Ready 与 Failed；`CatalogSnapshot` 始终只包含完整 Ready content。Resource 只通过内部 binding view 取得精确 `ModelContent`，使用资格仍来自当前 exact session。
 
 ```mermaid

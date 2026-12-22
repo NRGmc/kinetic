@@ -9,6 +9,7 @@
 
 | 任务涉及 | 决策包 |
 |---|---|
+| 内置宽/细玩家模型按皮肤自动适配 | [selection-and-attribution](../decisions/selection-and-attribution.md) |
 | 模型体型、碰撞与非视觉玩法边界 | [visual-gameplay-boundary](../decisions/visual-gameplay-boundary.md) |
 | 原版附着层、定位组零缩放与自有几何替换 | [attachments](../decisions/attachments.md) |
 | 光照、着火、受击与发光轮廓 | [game-visual-signals](../decisions/game-visual-signals.md) |

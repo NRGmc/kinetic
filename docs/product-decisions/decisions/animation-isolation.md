@@ -4,7 +4,6 @@
 - Select: 实体状态隔离、多 pass 副作用去重与单动画失败
 - Needs:
   - 跨客户端协调状态: [DD.script-selects-sync-values](script-sync.md#ddscript-selects-sync-values)
-  - 模型绑定与资源生存期: [DD.single-current-catalog](catalog-publication.md#ddsingle-current-catalog)
   - 单动画失败: [DD.local-failure-degradation](failure-isolation.md#ddlocal-failure-degradation)
 - Landing:
   - [architecture](../../architecture/animation/entity-and-frame-state.md#实体级所有权)

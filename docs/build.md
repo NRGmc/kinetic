@@ -178,6 +178,8 @@ curl -s https://api.github.com/repos/456123739/kinetic-releases/releases/tags/v3
   | python3 -c 'import json,sys; [print(a["name"], a["size"], a.get("digest")) for a in json.load(sys.stdin)["assets"] if a["name"].startswith("kinetic-3.0-dev-forge")]'
 ```
 
+### Native 与 legacy 边界
+
 内嵌 native 的校验和是随源码提交的固定值，重建后应保持不变：`kinetic.dll`
 `5d698db97477e418ce88aeef441473649c939adf172b883bfef9dcf6c816170e`、`libkinetic.so`
 `519b21cf1bdc0dfd3275479af361bc1a92421a6a1f7b240f8723cb5aa231d546`。
@@ -194,6 +196,10 @@ fork 当前头部已移除 legacy 模块，历史提交仍保留。现有 CI（`
 Windows x64 的 `ysm.dll`，artifact 保留期短；Linux x64 的 `libkinetic.so` 需另行构建并包含 legacy
 模块（以及同一包名/SONAME 改写）才有 `nImport/nRelease` 入口。源码与制品不一致时不能直接用
 旧 DLL/SO 替换；构建前需核对 legacy JNI 描述符、结果协议与当前 Java `native/legacy` 类匹配。
+
+当前产品只提供并替换内置 `2_steve` / `1_alex` 两个玩家模型，不开放自定义或 legacy v3 模型导入，
+因此不需要恢复 legacy native 模块，也不要求重建本仓 native 制品。以上上游源码信息只说明未来若
+重新开放该能力时的构建条件；当前 legacy v3 拒绝属于产品范围边界，见[产品范围](product-decisions/README.md#当前产品范围)。
 
 ## protoc 与离线构建
 

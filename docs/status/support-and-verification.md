@@ -2,6 +2,8 @@
 
 “已接线”只表示主要代码链路存在，不代表稳定、完整或通过实机、跨平台及跨实现验证。格式与协议要求以[一致性标准](../standards/conformance.md)为准。
 
+当前产品只提供并替换内置 `2_steve` / `1_alex` 两个玩家模型，不开放玩家自定义模型导入、选择、导出、目录、授权或联网模型分发。下表中模型导入、legacy/raw、目录/分发、预览/export 等条目只记录仓库中保留代码与测试状态，不是当前产品能力或验收承诺；当前产品边界见[产品范围](../product-decisions/README.md#当前产品范围)。
+
 | 能力 | 当前边界 |
 |---|---|
 | Asset Container / Model Schema `0.1.0-unstable` | 标准已定义 canonical `ModelId`、扩展 verification payload、preamble 与完整模型 profile；Java 主路径已接线核心结构、direct/zstd、BLAKE3、冻结 capture 和严格 preamble，当前 generic container 与 model profile 均精确写出/接受 `0.1.0-unstable`，尚未完成该版本跨实现 conformance，见[格式问题](known-issues/format-and-schema.md) |
@@ -18,9 +20,9 @@
 | Native CPU renderer | bake / extract / render、SIMD 与多线程顶点生成已接线；共享 image wrapper 已隔离 Minecraft client image 类链接，并有字节码边界测试，但 `BonePoseView` 等共享路径仍使用 `MemoryUtil`，因此不能据此宣称整个 native/LWJGL 层对 dedicated server 已完全安全。当前 opt-in Java/JNI 基准覆盖五种合成 opaque 几何规模的 Extract 与 direct JNI fallback 输出，但不覆盖 Java `VertexConsumer` 提交、游戏 pass、透明/PBR 或 GPU；当前仓库只有预编译 DLL/SO，native 源码不在工作树，fresh native build、真实 dedicated server/client smoke、完整场景 A/B 与视觉验收仍缺，见[GPU Compute Renderer](../future/gpu-compute-renderer.md)、[格式与构建问题](known-issues/format-and-schema.md#codec导入与平台)和[渲染问题](known-issues/rendering.md) |
 | 图像 codec | Native 解码覆盖 PNG、JPEG、WebP、AVIF、ZTX，编码仅覆盖 WebP、AVIF、ZTX；平台组合未完整验证，JPEG XL 不支持 |
 | 当前产品运行入口 | Java 入口覆盖 Windows x64（最低 Windows 10）、GNU/Linux x64 和专用环境下的 Android arm64；x64 要求 SSE4.1，x86-64-v1 与 Windows 7 尚不支持；macOS 与其他架构尚不可用，native 构建目标不等于产品支持；目标基线与适配边界见[平台适配现状与原则](../product-decisions/requirements/req-platform-availability.md) |
-| legacy v1/v2 | Archive 到统一 raw parser、当前音频写出与重开已有自动化；真实语料中 12 个文件已按 header 精确识别为 raw，但仍缺带可信历史 provenance 的 Java 端到端声音包装验证 |
+| legacy v1/v2（残留实现） | Archive 到统一 raw parser、当前音频写出与重开已有自动化；真实语料中 12 个文件已按 header 精确识别为 raw，但仍缺带可信历史 provenance 的 Java 端到端声音包装验证 |
 | **模型音频** | **Raw directory/archive、current export/reopen、legacy projection、严格 Ogg Vorbis/Opus 解释、真实 JNI Opus 解码、按需本地/remote chunk 取得、64 MiB encoded/PCM 统一保留以及 Minecraft `AudioStream` 播放主链已接线。冻结 fixture 覆盖阈值、精确 frame、冷/热一致、独立播放、两周期 loop、取消与 channel handoff 局部边界；真实 legacy v1/v2/v3 包装、remote session、Minecraft/OpenAL 设备、stream pool N+1、heap retaining path 与 GC/Cleaner 最终回收尚未验收，不能据自动化声明端到端支持已通过** |
-| v3 加密模型 | **当前未支持（阻塞 D-01，需跨平台 native 制品）**：`ModelSourceDiscovery` 识别带 BOM 的 v3，但生产 `ModelSourceResolver` 明确拒绝；`LegacyModelImporter` 无生产调用方。上游 native 源码存在（带 legacy v3 模块的 `YesSteveModel-Native` 仓库及 fork 的历史提交），但当前 fork 头部已移除 legacy 模块；现有 CI 只构建 Windows x64 且产物保留期短，包描述符需按 KINETIC 包名改写；仓库 Linux `libkinetic.so` 不含 legacy `nImport/nRelease`（Windows `kinetic.dll` 含注册串）。需恢复 legacy 源码、产出并验证 Linux/Android/Windows 原生制品、接入真实 v3 语料后再打开生产路由，见[格式问题](known-issues/format-and-schema.md) |
+| v3 加密模型（残留实现） | **不在当前产品范围（D-01 已关闭）**：`ModelSourceDiscovery` 识别带 BOM 的 v3，但生产 `ModelSourceResolver` 明确拒绝；`LegacyModelImporter` 无生产调用方。当前产品不开放自定义或 legacy 模型导入，因此不要求恢复 legacy native 模块或重建制品；上游源码与 CI 限制仅保留为未来恢复背景，见[格式问题](known-issues/format-and-schema.md)与[构建指南](../build.md#native-与-legacy-边界) |
 | 独立 Backend / 通用外部模型源 / GPU renderer | [Backend](../future/independent-backend.md)、[外部模型源](../future/external-model-sources.md)与 [GPU renderer](../future/gpu-compute-renderer.md)均未实现 |
 
 总体使用风险见[项目概览](../README.md)。

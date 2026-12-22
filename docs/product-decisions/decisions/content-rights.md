@@ -1,5 +1,6 @@
 # content-rights
 
+- Disposition: superseded — 当前产品不包含自定义模型相关能力；本页仅用于解释仓库中尚未移除的旧实现，不是当前产品义务（见[产品范围](../README.md#当前产品范围)）。
 - Requirement: [REQ.understand-content-rights](../requirements/req-understand-content-rights.md)
 - Select: 模组与模型许可独立、清单许可声明、免责声明
 - Needs:

@@ -3,7 +3,6 @@
 - Requirement: [REQ.control-local-presentation](../requirements/req-control-local-presentation.md)
 - Select: 本地模型屏蔽、第一人称手臂与模型音效控制
 - Needs:
-  - 多人模式模型选择与访问: [DD.selection-permission-is-separate-from-asset-access](model-authorization.md#ddselection-permission-is-separate-from-asset-access)
   - 恢复替换后模型不可用: [DD.default-model-is-reliability-baseline](model-fallback.md#dddefault-model-is-reliability-baseline)
   - 模型声音触发: [DD.model-sounds-are-observable-content](model-sound.md#ddmodel-sounds-are-observable-content)
 - Landing:

@@ -6,15 +6,11 @@ PG = 产品目标；SCN = 场景；CON = 跨域约束。业务正文仅在此定
 
 ### PG.model-replacement
 
-- Claim: KINETIC 显式替换原版模型与动画系统以增强视觉表现，覆盖玩家、投射物和载具，并接受这项系统替换对相关内容造成的兼容损失。
-
-### PG.creator-controlled-content
-
-- Claim: 玩家和创作者能够添加、迭代、选择、分享和调试自定义模型，并保留作品的来源创作者关联。
+- Claim: KINETIC 显式替换原版玩家模型与动画系统以增强视觉表现，并接受这项系统替换对相关内容造成的兼容损失。
 
 ### PG.shared-multiplayer-presentation
 
-- Claim: 服务端或联机主机可以分享模型，玩家能够看到自己和其他玩家的模型，并尽力保持模型选择与动画状态接近。
+- Claim: 联机环境中，玩家能够看到自己和其他玩家的内置模型动画表现，并尽力保持动画状态接近。
 
 ### PG.preserve-host-gameplay
 

@@ -2,12 +2,14 @@
 
 本页记录当前实现与[格式一致性要求](../../standards/conformance.md)之间的重要缺口，不修改标准本身。
 
+当前产品只使用内置 `2_steve` / `1_alex` 两个玩家模型，不开放自定义或 legacy 模型导入（见[产品范围](../../product-decisions/README.md#当前产品范围)）。本页的 raw/legacy/目录相关条目只记录仓库中保留代码的验证状态，不是当前产品缺口。
+
 ## 一致性与转换
 
 - Asset Container 与 Model Schema（当前均为 `0.1.0-unstable`）均缺跨实现 portable binary golden；当前 Java generic container 与 model profile 都使用该精确版本，同一实现自产自读不能证明标准版本互操作。
 - Canonicalizer profile 已覆盖冻结 capture、无符号 UTF-8 排序和 little-endian records，但仍缺跨 source adapter 的公开 golden。
 - Verification payload 的 hash/signLength 结构和精确 preamble 已接线；opaque `sign` 不提供作者、授权或抗篡改保证。固定字符串 ASCII、图像 payload 长度及 metadata 一致性仍有严格校验偏差。
-- raw 几何的 `visible_bounds_width/height/offset` 会被读取后明确丢弃：当前 schema 没有这些字段、没有 consumer，也不参与渲染/剔除/相机；这是产品裁决的 inert 输入边界，不是待修的 offset 误写。未来支持需新 schema version 与显式字段。
+- raw 几何的 `visible_bounds_width/height/offset` 会被读取后明确丢弃：当前 schema 没有这些字段、没有 consumer，也不参与渲染/剔除/相机；这是产品裁决的 inert 输入边界，不是待修的 offset 误写。当前产品不开放 raw 导入，该边界不构成产品阻塞；未来支持需新 schema version 与显式字段。
 - Model Schema 允许 unspecified 且无 thumbnail；Local Catalog 另按实际来源拒绝缺有效内嵌 preview 的 direct 成品，内部 raw/builtin/legacy 转换结果保留 schema 合法缺图。该来源矩阵已有 Java 局部测试，尚缺完整产品入口与跨平台媒体组合验收。
 
 ## Proto presence
@@ -21,7 +23,7 @@
 ## Codec、导入与平台
 
 - `ZTX` 是未冻结的私有图像格式；PNG、JPEG、WebP、AVIF 与各运行平台的 encode / decode 组合尚未系统验证。
-- legacy v1/v2 已接到 archive→raw→current 路径，raw/current 音频写出与重开有独立 fixture 自动化；真实语料中的 12 个文件已完成格式分类，但缺可信历史声音包装的 Java 端到端验证。v3 加密容器当前被生产 `ModelSourceResolver` 明确拒绝：`LegacyModelImporter` 只有实现与局部测试、无生产调用方。上游 native 源码存在并含 legacy 模块，但当前 fork 头部已移除；现有 CI 只构建 Windows x64 且产物保留期短，Linux `libkinetic.so` 不含 legacy `nImport/nRelease`（Windows `kinetic.dll` 含注册串）。历史 native 语料记录（185 个容器、inner version 1/4/9/15、778 个 sound field）只能作为上游证据，恢复当前跨平台 v3 入口需先恢复源码与构建产物（交接 D-01）。
+- legacy v1/v2 已接到 archive→raw→current 路径，raw/current 音频写出与重开有独立 fixture 自动化；真实语料中的 12 个文件已完成格式分类，但缺可信历史声音包装的 Java 端到端验证。v3 加密容器当前被生产 `ModelSourceResolver` 明确拒绝：`LegacyModelImporter` 只有实现与局部测试、无生产调用方。当前产品不开放自定义或 legacy 模型导入，因此 v3 拒绝是范围边界，D-01 已关闭；不要求恢复 native 模块或重建制品，上游源码记录只供未来恢复参考。
 - 当前代码在 MSVC 19.51 的 fresh Release source build 会在既有 GNU-style `asm volatile` 处失败。既有 Release binary 的 bake/JNI 聚焦测试可以证明被冻结制品的行为，但不能替代当前源码生成的新 native artifact。
 - Codec 与 archive 验证尚未覆盖全部产品平台；存在 native 构建目标或库文件不等于产品入口已经接通或验收。
 

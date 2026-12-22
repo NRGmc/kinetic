@@ -8,7 +8,6 @@
   - 保留原版视觉反馈: [DD.preserve-game-visual-signals](game-visual-signals.md#ddpreserve-game-visual-signals)
   - 本地可控呈现: [DD.local-player-controls-presentation](local-presentation-control.md#ddlocal-player-controls-presentation)
   - 可选依赖不兼容: [DD.local-failure-degradation](failure-isolation.md#ddlocal-failure-degradation)
-  - 复用外部作品的实现或素材: [BC.model-use-does-not-relicense-either-work](content-rights.md#bcmodel-use-does-not-relicense-either-work)
 - Landing:
   - [architecture](../../architecture/rendering/wound-overlay.md)
   - [status](../../status/known-issues/rendering.md#受伤外观)

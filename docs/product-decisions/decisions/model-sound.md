@@ -4,9 +4,7 @@
 - Select: 动画/脚本声音触发与播放义务
 - Needs:
   - 玩家调节或静音模型音效: [BC.model-audio-volume-is-user-controlled](local-presentation-control.md#bcmodel-audio-volume-is-user-controlled)
-  - 声音资产取得: [DD.catalog-before-model-body](model-distribution.md#ddcatalog-before-model-body)
   - 播放条件副作用: [DD.render-observation-does-not-repeat-actions](animation-isolation.md#ddrender-observation-does-not-repeat-actions)
-  - 历史模型声音: [DD.semantic-freeze-at-export](model-compatibility.md#ddsemantic-freeze-at-export)
 - Landing:
   - [standard](../../standards/model-schema/assets-and-validation.md#common-stringssettings-与音频)
   - [status](../../status/known-issues/animation.md#求值与语义)

@@ -2,6 +2,8 @@
 
 本页只记录当前模型管理实现的未闭环能力。正常职责见[模型管理架构](../../architecture/model-management/README.md)。
 
+当前产品只从模组 jar 内加载内置 `2_steve` / `1_alex` 两个玩家模型，不开放自定义模型导入、选择、目录、授权或联网分发（见[产品范围](../../product-decisions/README.md#当前产品范围)）。本页的 catalog、remote、生命周期与导出条目只记录仓库中保留代码的状态，不代表当前产品能力。
+
 - 进程 Catalog、converted 消费登记、增量 publication、direct 精确读取实例、remote/converted store、独立 consumer lease、30/60 unused target LRU 和 Cleaner fallback 已有自动化门禁；目录观察、大目录、生产多进程 prune、长时间资源/图片回收及更广泛 reload 组合仍需独立验收。
 - Client 与 game server 共享不可变 local content，而 exact session、client/server runtime 和授权仍是独立 owner；remote session 通过验证后的 lean full/delta 建立 authority，再逐 entry 激活 Ready content，不把远端查询表驻留进进程 Catalog。
 - Remote catalog、模型资产下载、preview cache 与 0.3/0.7 秒连续需求已在内部接线，但 preview/icon/cover 协议与浏览 GUI 已于 2026-11-30 退役；当前 `0.5.0-unstable` wire 下的真实 LAN/集成 server 模型切换、共享 target demand、页面关闭、在线 delta、授权矩阵、动画资产、pack cover 和重连组合仍缺完整机器可判定验证。

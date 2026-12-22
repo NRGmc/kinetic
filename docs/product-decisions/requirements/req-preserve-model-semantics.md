@@ -1,8 +1,10 @@
 # REQ.preserve-model-semantics
 
-- Claim: 模组更新和模型迁移必须持续维护已经承诺支持的模型可观察行为，使创作者不因内部演进被迫重做作品。
-- Decision-status: Complete
-- Motivation: [PG.creator-controlled-content](../shared.md#pgcreator-controlled-content); [PG.maintainable-open-mainline](../shared.md#pgmaintainable-open-mainline)
+- Claim: 不适用当前产品：当前产品没有面向创作者的自定义模型作品或迁移承诺；内置 `2_steve` / `1_alex` 的行为只随本模组版本维护。
+- Decision-status: Superseded
+- Motivation: [PG.maintainable-open-mainline](../shared.md#pgmaintainable-open-mainline)
+
+以下决策包仅解释仓库中尚未移除的旧实现，不是当前产品义务。
 
 ## Select
 

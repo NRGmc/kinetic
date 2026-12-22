@@ -1,5 +1,7 @@
 # 模型管理
 
+当前产品只从模组 jar 内加载内置 `2_steve` / `1_alex` 两个玩家模型，不开放玩家自定义模型、本地/远端 catalog 或联网模型分发。本页描述仓库中保留的模型管理实现，不代表当前产品能力（见[产品范围](../product-decisions/README.md#当前产品范围)）。
+
 模型管理把 builtin、local custom/auth 与当前 server session 提供的远端内容整理为不可变 catalog，并以 `ModelId` 识别模型。Java 拥有来源、目录、存储、会话和生命周期；native 只提供 hash、压缩、图片、bake 与 render 能力。
 
 ```mermaid

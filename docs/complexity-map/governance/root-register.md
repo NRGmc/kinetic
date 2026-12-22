@@ -19,7 +19,7 @@
 | D-MIGRATION | [DD.semantic-freeze-at-export](../../product-decisions/decisions/model-compatibility.md#ddsemantic-freeze-at-export)：单向迁移保留可解释行为 |
 | D-SOUND | [DD.model-sounds-are-observable-content](../../product-decisions/decisions/model-sound.md#ddmodel-sounds-are-observable-content)：有效模型声音形成实际播放结果并局部隔离失败 |
 | D-IMAGE | [DD.compression-preserves-model-meaning](../../product-decisions/decisions/image-policy.md#ddcompression-preserves-model-meaning)：压缩降低重复分发成本并保真 |
-| D-GUI | [DD.visual-model-selection](../../product-decisions/decisions/selection-and-attribution.md#ddvisual-model-selection)：自动皮肤适配 + 服务端裁决；模型列表 GUI 已于 2026-11-30 删除 |
+| D-GUI | [DD.visual-model-selection](../../product-decisions/decisions/selection-and-attribution.md#ddvisual-model-selection)：仅内置宽/细模型按皮肤自动适配；模型列表 GUI 已于 2026-11-30 删除，自定义模型选择不属当前产品 |
 | D-DEFAULT | [DD.default-model-is-reliability-baseline](../../product-decisions/decisions/model-fallback.md#dddefault-model-is-reliability-baseline)：兜底内容提前闭合 |
 | D-FALLBACK | [DD.default-model-is-reliability-baseline](../../product-decisions/decisions/model-fallback.md#dddefault-model-is-reliability-baseline)：Humanoid 默认基线 |
 | D-HOST-FALLBACK | [DD.default-model-is-reliability-baseline](../../product-decisions/decisions/model-fallback.md#dddefault-model-is-reliability-baseline)：其他目标恢复宿主 |

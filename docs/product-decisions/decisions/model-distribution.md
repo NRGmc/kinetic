@@ -1,5 +1,6 @@
 # model-distribution
 
+- Disposition: superseded — 当前产品不包含自定义模型相关能力；本页仅用于解释仓库中尚未移除的旧实现，不是当前产品义务（见[产品范围](../README.md#当前产品范围)）。
 - Requirement: [REQ.bounded-model-distribution](../requirements/req-bounded-model-distribution.md#reqbounded-model-distribution)
 - Select: 按需验证与分发、已有内容复用
 - Needs:

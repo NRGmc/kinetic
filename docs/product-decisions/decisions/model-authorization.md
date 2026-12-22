@@ -1,5 +1,6 @@
 # model-authorization
 
+- Disposition: superseded — 当前产品不包含自定义模型相关能力；本页仅用于解释仓库中尚未移除的旧实现，不是当前产品义务（见[产品范围](../README.md#当前产品范围)）。
 - Requirement: [REQ.bounded-model-distribution](../requirements/req-bounded-model-distribution.md#reqbounded-model-distribution)
 - Select: 选择/资产/展示权限、RESTRICTED_AUTH、接纳后撤权
 - Needs:

@@ -1,5 +1,6 @@
 # container-definition
 
+- Disposition: superseded — 当前产品不包含自定义模型相关能力；本页仅用于解释仓库中尚未移除的旧实现，不是当前产品义务（见[产品范围](../README.md#当前产品范围)）。
 - Requirement: [REQ.portable-model-artifact](../requirements/req-portable-model-artifact.md#reqportable-model-artifact)
 - Select: 单文件制品与完整模型定义
 - Landing:

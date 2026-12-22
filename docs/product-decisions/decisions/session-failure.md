@@ -5,7 +5,6 @@
 - Needs:
   - 目标分类降级: [DD.default-model-is-reliability-baseline](model-fallback.md#dddefault-model-is-reliability-baseline)
   - 游戏连接与错误隔离: [DD.local-failure-degradation](failure-isolation.md#ddlocal-failure-degradation)
-  - 区分协议互通与作品语义兼容: [DD.explicit-support-is-stable](model-compatibility.md#ddexplicit-support-is-stable)
 - Landing:
   - [architecture](../../architecture/network/transport-and-session.md)
 
@@ -16,7 +15,7 @@
 
 ### BC.unstable-protocol-requires-matched-builds
 
-- Claim: 当前 unstable 阶段服务端与客户端必须安装同一模组版本的同一构建；模型协议版本兼容判断服从 [BC.development-version-qualifiers-are-exact](model-compatibility.md#bcdevelopment-version-qualifiers-are-exact)，不匹配时明确拒绝建立模型会话，不猜测旧版本语义，失败仍按本包的游戏连接保留契约处理。
+- Claim: 当前 unstable 阶段服务端与客户端必须安装同一模组版本的同一构建；协议版本兼容判断服从[协议标准](../../standards/protocol-v1/README.md)的开发版本门禁，不匹配时明确拒绝建立模型会话，不猜测旧版本语义，失败仍按本包的游戏连接保留契约处理。
 
 ### BC.stable-protocol-avoids-deliberate-breakage
 

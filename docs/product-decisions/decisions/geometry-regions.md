@@ -3,7 +3,6 @@
 - Requirement: [REQ.render-model-consistently](../requirements/req-render-model-consistently.md#reqrender-model-consistently)
 - Select: 受支持表面语义、艺术技巧例外与输出等价
 - Needs:
-  - 维护既有作品: [DD.explicit-support-is-stable](model-compatibility.md#ddexplicit-support-is-stable)
   - 骨骼姿态输入: [DD.hierarchical-bone-animation](bone-and-controller.md#ddhierarchical-bone-animation)
   - 保守默认与显式启用: [DD.local-failure-degradation](failure-isolation.md#ddlocal-failure-degradation)
 - Landing:

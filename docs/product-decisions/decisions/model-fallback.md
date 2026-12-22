@@ -1,12 +1,13 @@
 # model-fallback
 
+当前产品范围只承诺玩家（humanoid）目标；本页的 projectile/vehicle 条款只解释仓库保留的其他目标代码，不代表当前产品能力（见[产品范围](../README.md#当前产品范围)）。
+
 - Requirement: [REQ.authoritative-model-lifecycle](../requirements/req-authoritative-model-lifecycle.md#reqauthoritative-model-lifecycle)
 - Select: 分类降级、默认启动基线与恢复机会
 - Needs:
   - 本地屏蔽生效时的最终呈现: [DD.local-player-controls-presentation](local-presentation-control.md#ddlocal-player-controls-presentation)
   - 默认初始化或兜底自身失败: [CON.default-failure-exception](../shared.md#condefault-failure-exception)
   - 普通失败: [DD.local-failure-degradation](failure-isolation.md#ddlocal-failure-degradation)
-  - 因访问限制降级或重试: [DD.selection-permission-is-separate-from-asset-access](model-authorization.md#ddselection-permission-is-separate-from-asset-access)
   - 仅缺必要动画: [DD.model-controller-overrides-builtins](bone-and-controller.md#ddmodel-controller-overrides-builtins)
 - Landing:
   - [architecture](../../architecture/model-management/failure-and-recovery.md)

@@ -24,25 +24,25 @@
 | JNI 传递业务对象并跨语言驱动生命周期       | Protobuf、明确布局的 buffer 和 typed handle 通过 owner / view 契约交接              |
 | 以整包模型缓存为同步单元               | metadata-first，资产按用途请求、验证、缓存和回收                                        |
 
-Native 能力层只保留压缩、hash、图像、archive、bake / extract / render 等可替换能力，不拥有来源、权限、会话或缓存策略。兼容可确定解释的旧模型是项目级目标，但旧格式兼容限制在单向输入边缘，不能把旧加密、密钥或 native 模型管理带回新主线。Raw source 写出 Asset Container 是一次导出物的语义冻结点；迁移保护其已定义的可观察语义，不承诺保留无运行效果的历史表示。完整边界见[模型兼容与容器语义冻结](concepts/model-compatibility.md)。
+Native 能力层只保留压缩、hash、图像、archive、bake / extract / render 等可替换能力，不拥有来源、权限、会话或缓存策略。当前产品只使用内置 `2_steve` / `1_alex` 两个玩家模型，不开放自定义模型或旧模型导入；旧格式兼容、catalog、授权和模型分发不属于当前产品目标。相关历史实现保留在仓库中，只用于解释迁移中的残留代码；`concepts/model-compatibility.md` 和旧实现文档不构成当前产品承诺。产品边界见[产品范围](product-decisions/README.md#当前产品范围)。
 
 ## 当前进度
 
-已形成的主线：
+以下列出的是当前源码中形成的主线，其中 raw/legacy/catalog/远端分发相关部分属于早期自定义模型平台的残留实现，不属于当前产品范围（见[产品范围](product-decisions/README.md#当前产品范围)）：
 
 - Asset Container、Model Schema 与当前 protocol 已建立标准和实现入口；
 - raw capture、builtin/custom/auth local catalog、完整候选 reload、converted/remote storage、共享 resource lease 和 Cleaner 所有权已在 Java 接线；
 - Forge 游戏服模式已切换到唯一 `EventNetworkChannel` 路径，model session、远端 catalog、逐请求授权、按需资产分发、玩家/entity 状态与控制消息已接线；
 - Java 动画到 native bake / extract / render 的 CPU 渲染主链已接线；
-- legacy v1/v2 到当前容器的路径已接线；v3 加密容器的 `LegacyModelImporter` 实现仍存在，但当前生产 `ModelSourceResolver` 明确拒绝。上游 native 源码含 legacy 模块，但当前 fork 头部移除、现有 CI 只构建 Windows 且 Linux 制品不含 legacy 入口；不能算已接通（交接 D-01）。
+- legacy v1/v2 到当前容器的路径已接线；v3 加密容器的 `LegacyModelImporter` 实现仍存在，但当前生产 `ModelSourceResolver` 明确拒绝。当前产品不提供旧模型导入，因此 v3 拒绝是范围边界而不是待修功能（交接 D-01 已关闭）；native 源码调研仅作为未来恢复背景。
 
 仍待完成：
 
-- 模型音频仍需真实 legacy v1/v2/v3 来源、远端 session、Minecraft/OpenAL 设备、stream pool 容量和长期回收验收；
+- 内置模型音频仍需真实客户端/OpenAL 设备、stream pool 容量和长期回收验收；
 - 将 x64 ISA 基线降至 x86-64-v1 并适配 Windows 7 属于平台迁移范围；
 - 第一人称、附着 layer、透明渲染和模组联动等旧能力的完整恢复；
-- 格式与协议 golden、真实双端 session/在线 delta/授权矩阵/远端资产、断线竞态、恶意输入、跨平台和 Minecraft 视觉验收；
-- 独立 Backend、通用外部模型源和 GPU Compute Renderer 等后续方向。
+- 真实双端联机动画状态、断线竞态、恶意输入、跨平台和 Minecraft 视觉验收；
+- 独立 Backend 和 GPU Compute Renderer 等后续方向。
 
 “已接线”只表示主要逻辑存在，不代表稳定、完整或已经通过实机验证。权威边界见[当前支持状态](status/support-and-verification.md)。
 
