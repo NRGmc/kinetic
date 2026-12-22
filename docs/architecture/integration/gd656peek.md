@@ -31,8 +31,8 @@ KINETIC 用 GeckoLib 风格的自定义玩家渲染替换 `PlayerRenderer`；它
 
 当前实现采用 GD656Peek 的 **legacy 整体侧倾仿射**作为统一姿态：
 
-- `ProjectilePlayerHitQuery` 的公共求交在把世界射线转入玩家局部空间前，先用 `Gd656PeekCompat.inverseLean` 施加该仿射的逆；逐骨骼 `HitRig`、静态回退 `HitRig`、TaCZ 历史样本和 LR 共用同一个入口。
-- 姿态不受支持（蹲伏、骑乘、未知模型等）仍沿用原版膨胀 AABB；若目标正在探头，`clipVanilla` 先逆变换射线再裁剪同一个 AABB，并把交点比例投影回原世界线段。它不把该 AABB 升级成模型形状，也不改变候选谓词。
+- `ProjectilePlayerHitQuery` 的公共求交在把世界射线转入玩家局部空间前，先用 `Gd656PeekCompat.inverseLean` 施加该仿射的逆；逐骨骼 `HitRig`、TaCZ 历史样本和 LR 共用同一个入口。`Gd656PeekCompat.forwardLeanVector` 把模型渲染端在侧倾之后施加的 `translate(0, 0.01, 0)` 转成世界向量；蹲伏的 `-0.125` 位于侧倾之前，直接作用于世界 Y，两者不能合并。
+- 姿态不受支持（骑乘、真实游泳、鞘翅、空中、未知模型等）仍沿用原版膨胀 AABB；若目标正在探头，`clipVanilla` 先逆变换射线再裁剪同一个 AABB，并把交点比例投影回原世界线段。它不把该 AABB 升级成模型形状，也不改变候选谓词。蹲伏与站立/卧姿一样按模型几何求交，并带上述蹲伏渲染偏移。
 - 候选收集：仅当检测到 GD656Peek 时把横向搜索盒扩大 `1.5` 格；`HitShapeToggle.disabled`（形状层关闭）时直接走原查询，不增加搜索范围。扩大后的结果还要经过 `preserveCandidate` 收回：原搜索盒内的候选照旧保留，盒外只允许“正在探头的玩家”。非玩家、未探头玩家以及候选顺序仍按调用方原来的范围；窄相仍逐候选判断。`ProjectileUtilMixin` 在 `Level.getEntities` 调用点做这一层，LR 的 `findEntityHitResult` 在自身枚举处做同样处理。
 - TaCZ：`TaczHitResolver` 在复核前丢弃 GD656Peek 原 Mixin 绕过 TaCZ 过滤后留下的玩家结果（伤害忽略名单、友伤规则），然后以同一服务端角度构造逐骨骼形状。多目标候选数超过 `96` 的整发回退路径也先做这层过滤，不会让绕过结果随原数组漏回调用方。GD656Peek 自带的粗上半身 OBB 不参与 KINETIC 的最终形状；它只在 KINETIC 缺失或不支持该目标时继续生效。
 
@@ -50,7 +50,7 @@ KINETIC 的 `ReplacePlayerRenderEvent` 注册在 `EventPriority.LOWEST`，保证
 - 没有编译期依赖、没有 Jar-in-Jar，也没有为 GD656Peek 新增服务端网络包；只读取它已经同步到服务端的状态。
 - 需要 GD656Peek 同时存在于服务端与客户端。仅客户端安装时，服务端没有 `PeekServerRuntime` 状态，KINETIC 不会猜测或使用客户端键位。
 - 服务端命中使用当前 tick 的角度（与 GD656Peek 自己的 `TaczPeekHitboxHelper` 一致），不保存角度历史。TaCZ 的 ping 历史仍只用于位置/速度/既有 `HitPoseSample`；高延迟下快速开关探头可能仍有子 tick 误差。
-- 只覆盖内置 `2_steve` / `1_alex` 的受支持站姿/卧姿形状，以及不支持姿态的原版 AABB 代理；未知模型、坐骑、游泳、鞘翅等仍按各自原路径。
+- 只覆盖内置 `2_steve` / `1_alex` 的受支持站姿/蹲姿/卧姿形状，以及不支持姿态的原版 AABB 代理；未知模型、坐骑、真实游泳、鞘翅等仍按各自原路径。
 - 未启动 Minecraft 客户端；可见姿态的补丁只做代码审查和矩阵/命中单元测试，尚需真实客户端/GPU 逐帧验收。
 
 ## 验证
@@ -61,4 +61,4 @@ KINETIC 的 `ReplacePlayerRenderEvent` 注册在 `EventPriority.LOWEST`，保证
 - 验证正逆变换在脚底与头部坐标往返；
 - 用 `HitPoseFactory` 的真实 `2_steve` 站立形状验证四个 yaw、左右 30° 的头部在侧倾后仍可命中 `HEAD`，且同一射线在 yaw 0 的直立形状上落空。
 
-专用服务器自检仅在检测到 `PeekServerRuntime` 类时追加一条服务端运行态检查：临时构造该版本的 `ServerPeekState` 并将 `currentAngleDeg` 设为 `-15°`，由 `Gd656PeekCompat.activeLean` 实际读回并断言角度；这覆盖 getter 解析和按玩家取状态两层，而不只是类名存在。没有该模组时跳过，不改变无 TaCZ/无 GD656Peek 的基线。当前 TaCZ 基线为 `TOTAL=405`；GD656Peek 本次未复跑（历史记录 405，仅比当时基线多这一条检查），无 TaCZ 基线为 `TOTAL=81`；安装 GD656Peek 的临时验证记录见 [验证台账](../../status/verification-ledger.md)。
+专用服务器自检仅在检测到 `PeekServerRuntime` 类时追加一条服务端运行态检查：临时构造该版本的 `ServerPeekState` 并将 `currentAngleDeg` 设为 `-15°`，由 `Gd656PeekCompat.activeLean` 实际读回并断言角度；这覆盖 getter 解析和按玩家取状态两层，而不只是类名存在。没有该模组时跳过，不改变无 TaCZ/无 GD656Peek 的基线。当前 TaCZ 基线为 `TOTAL=423`；GD656Peek 本次未复跑（历史记录不能替代当前基线），无 TaCZ 基线为 `TOTAL=86`；安装 GD656Peek 的临时验证记录见 [验证台账](../../status/verification-ledger.md)。本轮新增的 `Gd656PeekCompat.forwardLeanVector` 由 `ProjectilePlayerHitQueryTest` 验证了侧倾下 `+0.01` 与蹲伏 `-0.125` 的顺序。

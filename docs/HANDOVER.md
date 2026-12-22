@@ -57,7 +57,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | Java | JDK 17，Gradle toolchain 固定 17 |
 | Gradle | wrapper 8.12；`org.gradle.daemon=false` |
 | 主 JAR | `build/libs/kinetic-3.0-dev-forge+mc1.20.1.jar` |
-| 主 JAR 基线校验 | 17,969,633 字节；SHA-256 `a6da53e7318ef48dbc54add2f5949ff0b3c2ccffff35272245e4c5f04d2edd6a`（2026-12-21 本轮验证构建） |
+| 主 JAR 基线校验 | 17,988,513 字节；SHA-256 `5db36ca5be17f2855fa733f3d15daf92079aebc0ba2d6ee0b842e5e8d218056c`（2026-12-23 受击箱修复轮验证构建） |
 | 当前 native | 仓库仅跟踪预编译 `kinetic.dll` 和 `libkinetic.so`，没有 C++ 源文件 |
 | 独立附属模组 | `tacz-kinetic-addon/`，单独构建，不等于主模组能力 |
 | 休眠代码 | `todo/gun-lod/` 不在 source set，不编译、不打包 |
@@ -125,20 +125,21 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 ## 3. 当前证据基线：可以说什么，不可以说什么
 
-最近一次已记录验证（代码基线 `9c40ec7`）：
+最近一次已记录验证（`exp/player-ragdoll`，基于 `4fec9f1` 的受击箱修复工作树）：
 
 | 验证 | 结果 | 能证明什么 |
 |---|---:|---|
-| 全量普通单元测试 | 1072 tests / 0 failures / 0 errors / 12 skipped | 已执行的 Java/fixture 分支；跳过项不是通过项 |
+| 全量普通单元测试 | 1082 tests / 0 failures / 0 errors / 12 skipped | 已执行的 Java/fixture 分支；跳过项不是通过项 |
 | `ragdollPhysicsTest` | 36 / 0 | 专用物理与离线视觉 fixture，不等于多人/GPU 验收 |
 | `processorTest` | 11 / 0 | 注解处理器相关测试 |
-| 无外部联动服务端自检 | `TOTAL=81 FAIL=0` | 基础专用服务器路径 |
-| TaCZ 自检 | `TOTAL=405 FAIL=0` | Mixin、直接 EntityUtil、FakePlayer、姿态/形状、玩家前/非玩家后等已写断言 |
+| 无外部联动服务端自检 | `TOTAL=86 FAIL=0` | 基础专用服务器路径 |
+| TaCZ 自检 | `TOTAL=423 FAIL=0` | Mixin、直接 EntityUtil、FakePlayer、姿态/形状、玩家前/非玩家后等已写断言 |
 | TaCZ + 临时 GD656Peek | **本次未复跑**（历史 405） | 需在当前基线重跑确认 |
+| LR 投掷物 | **本次未复跑** | 需 LR 专用测试环境重跑确认 |
 | 构建 | 成功 | 当前 Java 资源和预编译 native 可打包 |
 | 文档检查 | `python3 docs/tools/check_docs.py` 通过 | 文档树自包含/链接规则，不证明事实正确 |
 
-**当前基线没有留下真实 Minecraft 客户端、双客户端 LAN、真实开枪/伤害、真实 GPU、长期联机、跨平台和公开发布验收的通过证据。** “自检 405/0”绝不等于“模组 405 项实机功能正常”。这与“没有客户端验证资产”不同：当前分支有 `.github/workflows/client-smoke.yml`，可用 Xvfb 真正启动 `runClient` 并检查窗口/OpenAL/崩溃，但启用条件和证据边界见 T-08。
+**当前基线没有留下真实 Minecraft 客户端、双客户端 LAN、真实开枪/伤害、真实 GPU、长期联机、跨平台和公开发布验收的通过证据。** “自检 423/0”绝不等于“模组 423 项实机功能正常”。这与“没有客户端验证资产”不同：当前分支有 `.github/workflows/client-smoke.yml`，可用 Xvfb 真正启动 `runClient` 并检查窗口/OpenAL/崩溃，但启用条件和证据边界见 T-08。
 
 现有支持矩阵见[支持状态](status/support-and-verification.md)（与本交接冲突处同时看 §5），逐轮历史见[验证台账](status/verification-ledger.md)。台账只有 §0 是当前汇总；后续条目是各次交付时的历史记录，不能把旧数字当现状。
 
@@ -289,17 +290,17 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 | ID | 类型 | 问题或边界 |
 |---|---|---|
-| H-01 | [边界] | 动画受击形状只支持内置 Steve/Alex、站立和非真实游泳的卧姿；潜行、骑乘、真实游泳、鞘翅、其他姿态和自定义模型回退宿主 AABB。 |
-| H-02 | [边界/风险] | 通用动画资源求值失败可回退旧静态 `2_steve` 形状；这与当前动态姿态可能不同，是保守回退而非精确视觉同步证明。未知模型不会套用该回退。 |
-| H-03 | [边界] | TaCZ 历史候选余量为 `2 + min(16, 0.8×ping)`，候选超过 96 整发回退；过滤器尽量镜像 TaCZ，但载具分支等细微差异未逐一复刻。 |
-| H-04 | [边界] | headshot 由模型 HEAD OBB 决定，不复刻 TaCZ `HeadShotAABBConfigRead` 自定义头部盒；非玩家沿用 TaCZ。 |
-| H-05 | [缺口] | 服务端枪械叠加不覆盖开火/换弹帧，非 TaCZ 枪械也不由 TaczGunPoseProvider 处理；可见枪械动作与服务端几何可能不同。 |
-| H-06 | [风险] | TaCZ 的真实客户端开枪、命中回调、伤害结算、逐枪视觉、第三方枪包、实机高延迟和 GD 高延迟角度历史未验收。 |
-| H-07 | [边界] | LR 适配只承诺 0.4.4 的指定静态入口及子类；真实投掷、伤害、弹跳和爆炸未验收，其他版本/API 不自动支持。 |
+| H-01 | [边界] | 动画受击形状支持内置 Steve/Alex 的站姿（onGround）、蹲姿和卧姿（非游泳且当前及最近 40 tick 未高速移动）；空中、爬梯、骑乘、真实游泳、鞘翅、激流/创造飞行、睡眠与其他姿态仍回退宿主 AABB。 |
+| H-02 | [已修复] | 通用资源失败不再回退旧静态 `2_steve`；`raycastPlayer` 抛出形状不可用，调用方对该候选/整条路径回退自己的原版膨胀 AABB。`ProneTransform` 只保留在诊断与旧测试入口。 |
+| H-03 | [边界] | TaCZ 历史候选余量为 `2 + min(16, 0.8×ping)`，候选超过 96 整发回退；单/多目标过滤已按 TaCZ 字节码区分，历史样本校验改用样本世界 AABB 六边界并与容量冻结一致。 |
+| H-04 | [边界] | 玩家 headshot 由模型 `HitPart.HEAD` 决定，不复刻 TaCZ 玩家头部配置；非玩家已改用 `HeadShotAABBConfigRead` 配置盒（无配置才眼高 ±0.25）并验证。 |
+| H-05 | [已修复] | TaCZ 主枪械频道与开火/换弹/近战一次性频道分别求值并叠加；开火用 `base+shoot` 时间戳，换弹/近战用绝对时间戳，PLAY_ONCE 夹帧。非 TaCZ 枪械仍不由 `TaczGunPoseProvider` 处理。 |
+| H-06 | [风险] | TaCZ 的真实客户端开枪、命中回调、伤害结算、逐枪视觉、第三方枪包、实机高延迟和 GD 高延迟角度历史未验收；服务器动画时钟未复制客户端过渡混合与网络延迟。 |
+| H-07 | [边界] | LR 适配只承诺 0.4.4 的指定静态入口及子类；本轮未重跑 LR 自检，真实投掷、伤害、弹跳和爆炸未验收，其他版本/API 不自动支持。 |
 | H-08 | [缺口] | 其他绕开 ProjectileUtil 的模组命中 API 必须逐项适配；不存在任意模组投射物的通用保证。 |
-| H-09 | [风险] | 形状缓存和 scratch 可变，命中层按游戏主线程串行复用；若改异步或多线程，必须重做所有权和并发设计。 |
+| H-09 | [已修复/边界] | 通用查询状态、形状 scratch 与缓存容器已线程隔离/同步；同一玩家同一侧的 `HitPoseFactory` builder/rig 仍按游戏线程串行复用，异步读取仍不支持。 |
 
-**最近已修，不要重复当现存问题：** TaCZ `smg/shotgun/sniper/dmr/mg` 等枪型已按客户端规则归一为 `rifle`，`pistol/rpg` 保留；内置按枪 id 的覆盖动画（如 `tac:*$tacz:minigun`）也已对齐。当前九把真实枪 × 五状态 × 内外层的服务端直接 EntityUtil 回归通过，但仍不是实机伤害验收。
+**最近已修，不要重复当现存问题：** TaCZ `smg/shotgun/sniper/dmr/mg` 等枪型按客户端规则归一为 `rifle`，`pistol/rpg` 保留；按枪 id 的覆盖动画（如 `tac:*$tacz:minigun`）已对齐。九把真实枪 × 五状态 × 内外层的服务端直接 EntityUtil 回归通过。本轮另修：通用/ LR/ TaCZ 起点守卫盒、`+0.01` 与蹲伏 `-0.125` 原点、GD 侧倾顺序、`Head` 最终旋转、动画时钟镜像、移动卧姿 `climb`、静态 Steve 回退移除、TaCZ 非玩家爆头配置、单目标推远后非玩家重排、单/多目标过滤、历史 AABB 六边界与容量冻结、一次性枪械覆盖，以及查询状态线程隔离。仍不是实机伤害验收。
 
 ### 4.8 布娃娃、相机与受伤外观
 
@@ -344,7 +345,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | T-04 | [工程风险] | 多个兼容层使用 `require=0`、反射、静默异常回退。它们可避免启动崩溃，也会把版本失配隐藏成“功能没生效”；修改时必须检查实际 Mixin applied/调用证据，而不是只看构建成功。 |
 | T-05 | [工程风险] | 可变静态缓存、weak map、scratch 数组、线程本地缓冲和跨层 view 很多；不能因为单测顺序执行就假定线程与生命周期安全，也不能一概判定都有泄漏。 |
 | T-06 | [工程风险] | 文档、注释和历史 fixture 曾多轮滞后。修复时必须同步当前状态文档，但不要为了“文档一致”篡改产品契约或历史证据。 |
-| T-07 | [验证边界] | `TOTAL=405 FAIL=0` 的同次日志仍可能有故意断连接夹具的 NPE 警告、专服尝试加载客户端 `AudioStream` 的 ERROR、缺可选模组 tag 引用的 ERROR，以及跳过 GD/LR 的记录。自检通过不等于日志干净；每条需单独解释或立项。持久 `run/server` 世界还曾有 GD 后卸载的 MISSING/数据包警告，不能代替 fresh-server smoke。 |
+| T-07 | [验证边界] | `TOTAL=423 FAIL=0` 的同次日志仍可能有故意断连接夹具的 NPE 警告、专服尝试加载客户端 `AudioStream` 的 ERROR、缺可选模组 tag 引用的 ERROR，以及跳过 GD/LR 的记录。自检通过不等于日志干净；每条需单独解释或立项。持久 `run/server` 世界还曾有 GD 后卸载的 MISSING/数据包警告，不能代替 fresh-server smoke。 |
 | T-08 | [CI 边界] | 当前 `exp/player-ragdoll` 不在 verify workflow 的 push 分支列表；addon workflow 有独立路径/手触条件。当前分支另有 `client-smoke.yml`：push 只列 `test/prone-anim-rework`，虽声明 `workflow_dispatch`，但 `origin/main` 不含该文件，不能承诺 GitHub 当前一定可手动 dispatch。它可在确认启用条件后复用为 Xvfb 客户端启动 smoke，只证明窗口/OpenAL/无启动崩溃，不证明画面、性能或玩法；当前基线没有其通过记录。 |
 
 ---
@@ -504,9 +505,9 @@ LR 自检还需 `KINETIC_LR_TEST_MAVEN` 指向包含 `test.local:lrtactical:0.4.
 - 已按用户裁决移除越界近战门控，恢复原版近战（D-02）；
 - 已修 D-21/A-20、D-03、D-04、D-05、D-07、D-13、D-14、D-15、D-16～D-20，并为有界纯逻辑补了定向/变异可红测试；
 - D-01：按用户裁决关闭为产品范围边界（只保留内置 `2_steve`/`1_alex`，不开放自定义/legacy 导入，不重建 native）；
-- 本机强制重跑（2026-12-22 文档轮）：全量 `1072/0/0/12`、`ragdollPhysicsTest` 36/0、`processorTest` 11/0、无 TaCZ 自检 `TOTAL=81 FAIL=0`、TaCZ 自检 `TOTAL=405 FAIL=0`、`build -x test` 成功（JAR 17,969,633 字节，SHA-256 `a6da53e7318ef48dbc54add2f5949ff0b3c2ccffff35272245e4c5f04d2edd6a`）、文档检查通过；GD/LR/独立 addon 未在本轮重跑。
+- 本机重跑（受击箱修复轮）：全量 `1082/0/0/12`、`ragdollPhysicsTest` 36/0、`processorTest` 11/0、无 TaCZ 自检 `TOTAL=86 FAIL=0`、TaCZ 自检 `TOTAL=423 FAIL=0`、`build -x test` 成功（JAR 17,988,513 字节，SHA-256 `5db36ca5be17f2855fa733f3d15daf92079aebc0ba2d6ee0b842e5e8d218056c`）；GD/LR/独立 addon 未在本轮重跑。
 
-这些结果只说明对应离线/专用服务器断言通过。**下一步优先检查真实客户端伤害、开火/换弹姿态、多模组组合与实机 GPU；不要重复已修项。若要重新开放自定义模型、legacy 导入或模型分发，需要 human 重新裁决产品范围。**
+这些结果只说明对应离线/专用服务器断言通过。**下一步优先在真实客户端确认伤害、服务器一次性枪械覆盖与可见开火/换弹帧、动画时钟的过渡/延迟误差、多模组组合与实机 GPU；不要重复已修项。若要重新开放自定义模型、legacy 导入或模型分发，需要 human 重新裁决产品范围。**
 
 ---
 
