@@ -88,6 +88,85 @@ class HitPoseFactoryTest {
     }
 
     @Test
+    void headPostRotationAppliesWithoutGunChannels() {
+        HitRig straight = HitPoseFactory.build(sample(STEVE,
+                ProjectilePlayerHitQuery.SupportedPose.STANDING, null, 0, 0, 0, false));
+        HitRig turned = HitPoseFactory.build(sample(STEVE,
+                ProjectilePlayerHitQuery.SupportedPose.STANDING, null, 0, 70, -35, false));
+        assertNotNull(straight);
+        assertNotNull(turned);
+        assertTrue(distance(headCentre(straight), headCentre(turned)) > 0.10,
+                "无枪械动画时，idle 的头部通道全为 0，只有客户端最终 headPitch/netHeadYaw "
+                        + "后处理能让头转向；服务端必须复刻这一步");
+    }
+
+    @Test
+    void taczGunChannelSelectionMirrorsClientPriorities() {
+        var standing = ProjectilePlayerHitQuery.SupportedPose.STANDING;
+        var prone = ProjectilePlayerHitQuery.SupportedPose.PRONE;
+        assertEquals("tac:climb:", TaczGunPoseProvider.primaryPrefix(prone, true, false, true, 0));
+        assertEquals("tac:climbing:", TaczGunPoseProvider.primaryPrefix(prone, false, false, true, 0));
+        assertEquals("tac:aim:", TaczGunPoseProvider.primaryPrefix(standing, true, true, true, 0.5f));
+        assertEquals("tac:run:", TaczGunPoseProvider.primaryPrefix(standing, true, true, true, 0));
+        assertEquals("tac:hold:", TaczGunPoseProvider.primaryPrefix(standing, false, false, false, 0));
+
+        // 客户端一次性频道优先级：换弹 > 近战 > 开火；开火按爬行/瞄准/静止分类。
+        assertEquals("tac:reload:", TaczGunPoseProvider.overlayPrefix(standing, 0, true, true, true));
+        assertEquals("tac:melee:", TaczGunPoseProvider.overlayPrefix(standing, 0, false, true, true));
+        assertEquals("tac:climbing:fire:", TaczGunPoseProvider.overlayPrefix(prone, 0.5f, false, false, true));
+        assertEquals("tac:aim:fire:", TaczGunPoseProvider.overlayPrefix(standing, 0.5f, false, false, true));
+        assertEquals("tac:hold:fire:", TaczGunPoseProvider.overlayPrefix(standing, 0, false, false, true));
+        assertNull(TaczGunPoseProvider.overlayPrefix(standing, 0, false, false, false));
+    }
+
+    @Test
+    void taczShootTimestampIsRelativeToBaseTimestamp() {
+        assertEquals(0.02, TaczGunPoseProvider.elapsedShotSeconds(1000L, 900L, 80L), 1e-12);
+        assertEquals(0.0, TaczGunPoseProvider.elapsedShotSeconds(1000L, 900L, -1L), 1e-12);
+        assertEquals(0.0, TaczGunPoseProvider.elapsedShotSeconds(500L, 900L, 80L), 1e-12);
+    }
+
+    @Test
+    void oneShotGunAnimationClampsInsteadOfWrapping() {
+        HitRig early = HitPoseFactory.build(oneShotSample("tac:hold:fire:rifle", 0.0));
+        HitRig mid = HitPoseFactory.build(oneShotSample("tac:hold:fire:rifle", 0.04));
+        HitRig atEnd = HitPoseFactory.build(oneShotSample("tac:hold:fire:rifle", 1.0));
+        HitRig late = HitPoseFactory.build(oneShotSample("tac:hold:fire:rifle", 2.0));
+        assertNotNull(early);
+        assertNotNull(mid);
+        assertNotNull(atEnd);
+        assertNotNull(late);
+        assertTrue(maxBoxDelta(early, mid) > 0.01,
+                "PLAY_ONCE 的枪械动画在时间推进后必须离开首帧姿态");
+        assertTrue(maxBoxDelta(atEnd, late) < 1e-9,
+                "PLAY_ONCE 超过动画长度后应停在末帧，不能像循环动画那样回绕");
+    }
+
+    @Test
+    void crouchingUsesSneakBaseAndStaysBelowStanding() {
+        HitRig standing = HitPoseFactory.build(sample(STEVE,
+                ProjectilePlayerHitQuery.SupportedPose.STANDING, null, 0, 0, 0, false));
+        HitRig crouching = HitPoseFactory.build(sample(STEVE,
+                ProjectilePlayerHitQuery.SupportedPose.CROUCHING, null, 0, 0, 0, false));
+        assertNotNull(standing);
+        assertNotNull(crouching);
+        assertTrue(crouching.maxY() < standing.maxY() - 0.05,
+                "蹲姿必须从 sneaking 动画求值，不能沿用站立形状");
+    }
+
+    @Test
+    void movingProneUsesClimbBaseAndAdvancesWithPhase() {
+        HitRig first = HitPoseFactory.build(sample(STEVE,
+                ProjectilePlayerHitQuery.SupportedPose.PRONE, null, 0.0, 0, 0, true));
+        HitRig second = HitPoseFactory.build(sample(STEVE,
+                ProjectilePlayerHitQuery.SupportedPose.PRONE, null, 0.25, 0, 0, true));
+        assertNotNull(first);
+        assertNotNull(second);
+        assertTrue(maxBoxDelta(first, second) > 0.05,
+                "移动卧姿客户端播 climb 而不是静态 climbing；旧实现固定 climbing 且时间归零，相位不会改变任何盒");
+    }
+
+    @Test
     void standingHeadTurnMovesTheActualHeadHitRegion() {
         HitRig straight = HitPoseFactory.build(sample(STEVE, ProjectilePlayerHitQuery.SupportedPose.STANDING,
                 "tac:hold:rifle", 0, 0, 0, false));
@@ -228,6 +307,12 @@ class HitPoseFactoryTest {
                                         boolean moving) {
         return new HitPoseSample(20, Vec3.ZERO, Vec3.ZERO, 0, headYaw, pitch, pose, model, gun,
                 phase, moving, moving, false);
+    }
+
+    private static HitPoseSample oneShotSample(String animation, double time) {
+        return new HitPoseSample(20, Vec3.ZERO, Vec3.ZERO, 0, 0, 0,
+                ProjectilePlayerHitQuery.SupportedPose.STANDING, STEVE, null,
+                0.0, false, false, false, animation, time, null);
     }
 
     private static java.util.Set<String> boxNames(HitRig rig) {

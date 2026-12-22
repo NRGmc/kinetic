@@ -126,6 +126,7 @@ public final class ServerSelfTest {
                     net.minecraftforge.common.util.FakePlayerFactory.get(level, profile);
             player.moveTo(0.5, 100.0, 0.5, 0.0f, 0.0f);
             player.setPos(0.5, 100.0, 0.5);
+            player.setOnGround(true);
             // 必须真的进 level：Level#getEntities 只遍历世界里的实体，
             // 没 add 的 FakePlayer 永远不在候选集里，mixin 会一路返回 null。
             level.addFreshEntity(player);
@@ -224,23 +225,54 @@ public final class ServerSelfTest {
             player.setYBodyRot(0.0f);
             player.setYRot(0.0f);
 
-            // 姿态守卫：蹲下时包围盒高度不是 1.8，必须退回原版 AABB，
-            // 否则会出现"蹲着的人顶着站立的箱子"（打到空气也算中）。
+            // 蹲姿现在由 sneaking/sneak 动画求值。厚度缝隙仍应由模型否决，蹲下后的
+            // 中心射线则必须命中，且 supportedPose 不能把它误判成站立或卧姿。
             player.setPose(net.minecraft.world.entity.Pose.CROUCHING);
+            player.setOnGround(true);
+            player.refreshDimensions();
             failed += check("蹲下后包围盒变矮（实际 "
                     + String.format("%.2f", player.getBbHeight()) + "）",
                     player.getBbHeight() < 1.7);
-            net.minecraft.world.phys.EntityHitResult crouched =
-                    net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
-                            level, shooter, from, to, new AABB(from, to).inflate(1.0),
-                            e -> true, 0.0f);
-            boolean vanillaCrouch = player.getBoundingBox().clip(from, to).isPresent();
-            // 先独立断言对照本身成立，否则"两边都为 null"会被误当成一致。
-            failed += check("蹲下时原版 AABB 确实命中（对照有效）", vanillaCrouch);
-            failed += check("蹲下时退回原版（形状结果与 AABB 结果一致）",
-                    (crouched != null) == vanillaCrouch);
+            failed += check("蹲姿被识别为 CROUCHING",
+                    com.kinetic.hitbox.ProjectilePlayerHitQuery.supportedPose(player)
+                            == com.kinetic.hitbox.ProjectilePlayerHitQuery.SupportedPose.CROUCHING);
+            var vanillaCrouch = player.getBoundingBox().clip(mid, midTo);
+            var crouchCentre = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                    level, shooter, mid, midTo, new AABB(mid, midTo).inflate(1.0),
+                    e -> true, 0.0f);
+            failed += check("蹲姿原版 AABB 中心射线命中（对照有效）", vanillaCrouch.isPresent());
+            failed += check("蹲姿中心射线命中玩家", crouchCentre != null
+                    && crouchCentre.getEntity() == player);
+            failed += check("蹲姿命中点来自模型而非物理 AABB（后缘更靠后）",
+                    crouchCentre != null && vanillaCrouch.isPresent()
+                            && crouchCentre.getLocation().z > vanillaCrouch.get().z + 0.03);
             player.setPose(net.minecraft.world.entity.Pose.STANDING);
+            player.refreshDimensions();
             failed += proneChecks(level, shooter, player);
+
+            // 服务端动画时钟：客户端按 tickCount 推进主频道时间，旧的
+            // walkAnimation.position() 是步幅累计，跑/走动画会错相。
+            player.walkAnimation.setSpeed(0.0F);
+            player.setSprinting(false);
+            player.tickCount = 100;
+            var idleSample = com.kinetic.hitbox.PlayerPoseHistory.live(player);
+            player.walkAnimation.setSpeed(0.3F);
+            player.tickCount = 100;
+            var firstMove = com.kinetic.hitbox.PlayerPoseHistory.live(player);
+            player.tickCount = 110;
+            var laterMove = com.kinetic.hitbox.PlayerPoseHistory.live(player);
+            player.walkAnimation.setSpeed(0.0F);
+            var stopped = com.kinetic.hitbox.PlayerPoseHistory.live(player);
+            log("动画时钟：idle=" + idleSample.animationTime()
+                    + " first=" + firstMove.animationTime()
+                    + " +10tick=" + laterMove.animationTime()
+                    + " stopped=" + stopped.animationTime());
+            failed += check("动画时钟：进入移动主频道时从 0 开始",
+                    firstMove.animationTime() == 0.0);
+            failed += check("动画时钟：移动 10 tick 后时间为 0.5 秒（不是步幅相位）",
+                    Math.abs(laterMove.animationTime() - 0.5) < 1e-9);
+            failed += check("动画时钟：停下换回 idle 后时间归零",
+                    stopped.animationTime() == 0.0);
 
         } catch (Throwable t) {
             log("边缘缝隙检查异常：" + t);
@@ -816,6 +848,7 @@ public final class ServerSelfTest {
             // 前置用例可能把姿态留在 SWIMMING 且尺寸未刷新 → supportedPose 返回 UNSUPPORTED
             // → mixin 放行、原版 AABB 又打不到，看起来像"补回来没生效"。这里强制复位并记录。
             target.setPose(net.minecraft.world.entity.Pose.STANDING);
+            target.setOnGround(true);
             target.refreshDimensions();
             level.addFreshEntity(target);
             log("TaCZ 夹具：pose=" + target.getPose() + " bbHeight=" + target.getBbHeight()
@@ -954,6 +987,7 @@ public final class ServerSelfTest {
                 second.moveTo(0.5, 100.0, 2.0);
                 second.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
                 second.setPose(net.minecraft.world.entity.Pose.STANDING);
+                second.setOnGround(true);
                 second.refreshDimensions();
                 level.addFreshEntity(second);
                 for (int i = 0; i < 8; i++) {
@@ -1323,6 +1357,8 @@ public final class ServerSelfTest {
                 retire(target);
                 retire(shooter);
             }
+            failed += taczResolverRegressionChecks(level);
+            failed += taczGunSyncedOverlayChecks(level);
         } catch (Throwable t) {
             log("TaCZ 检查异常：" + t);
             t.printStackTrace();
@@ -1331,6 +1367,252 @@ public final class ServerSelfTest {
             com.kinetic.hitbox.HitShapeProbe.enabled = probeBefore;
         }
         return failed;
+    }
+
+    /**
+     * 枪械一次性频道的服务端选择：写入 TaCZ 的同步冷却/换弹键，并设置对应的
+     * shooter 时间戳，验证主频道 + 覆盖层的组合与客户端优先级一致。
+     */
+    private static int taczGunSyncedOverlayChecks(ServerLevel level) {
+        int failed = 0;
+        net.minecraft.world.entity.player.Player target = null;
+        try {
+            var stack = taczGunStack(new net.minecraft.resources.ResourceLocation("tacz", "m4a1"));
+            target = addTaczPoseTarget(level, "OverlayTarget", 0.5, 336.0, 0.5);
+            target.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND, stack);
+            Class<?> operatorClass = Class.forName("com.tacz.guns.api.entity.IGunOperator");
+            Object operator = operatorClass.getMethod("fromLivingEntity",
+                    net.minecraft.world.entity.LivingEntity.class).invoke(null, target);
+            operatorClass.getMethod("initialData").invoke(operator);
+            Object data = operatorClass.getMethod("getDataHolder").invoke(operator);
+            Class<?> dataClass = data.getClass();
+            Class<?> modData = Class.forName("com.tacz.guns.entity.sync.ModSyncedEntityData");
+            Class<?> keyClass = Class.forName("com.tacz.guns.entity.sync.core.SyncedDataKey");
+            var setValue = keyClass.getMethod("setValue", net.minecraft.world.entity.Entity.class,
+                    Object.class);
+            Object shootKey = modData.getField("SHOOT_COOL_DOWN_KEY").get(null);
+            Object meleeKey = modData.getField("MELEE_COOL_DOWN_KEY").get(null);
+            Object reloadKey = modData.getField("RELOAD_STATE_KEY").get(null);
+            Object aimingKey = modData.getField("AIMING_PROGRESS_KEY").get(null);
+            Class<?> reloadClass = Class.forName("com.tacz.guns.api.entity.ReloadState");
+            Class<?> stateTypeClass = Class.forName("com.tacz.guns.api.entity.ReloadState$StateType");
+            Object notReloading = Enum.valueOf((Class) stateTypeClass, "NOT_RELOADING");
+            Object feeding = Enum.valueOf((Class) stateTypeClass, "TACTICAL_RELOAD_FEEDING");
+            Object idleReload = reloadClass.getConstructor().newInstance();
+            reloadClass.getMethod("setStateType", stateTypeClass).invoke(idleReload, notReloading);
+            long now = (long) Class.forName("com.tacz.guns.util.time.GunTime")
+                    .getMethod("nowMillis").invoke(null);
+            dataClass.getField("baseTimestamp").setLong(data, now - 100L);
+
+            // 1) 开火：同步冷却 > 0；主频道仍是 hold。
+            setValue.invoke(shootKey, target, 50L);
+            setValue.invoke(meleeKey, target, 0L);
+            setValue.invoke(reloadKey, target, idleReload);
+            setValue.invoke(aimingKey, target, 0.0f);
+            dataClass.getField("shootTimestamp").setLong(data, 80L);
+            var fireSample = com.kinetic.hitbox.PlayerPoseHistory.live(target);
+            log("TaCZ 同步开火：primary=" + fireSample.gunAnimation()
+                    + " overlay=" + fireSample.gunOverlayAnimation()
+                    + " time=" + fireSample.gunOverlayTime());
+            failed += check("TaCZ 同步开火：主频道保持 hold",
+                    "tac:hold:rifle".equals(fireSample.gunAnimation()));
+            failed += check("TaCZ 同步开火：覆盖层选中 hold:fire",
+                    "tac:hold:fire:rifle".equals(fireSample.gunOverlayAnimation()));
+            failed += check("TaCZ 同步开火：时间来自 base+shoot 时间戳",
+                    fireSample.gunOverlayTime() > 0.01 && fireSample.gunOverlayTime() < 0.05);
+
+            // 2) 换弹：同步 ReloadState 优先于开火/近战。
+            setValue.invoke(shootKey, target, 0L);
+            setValue.invoke(meleeKey, target, 999L);
+            Object reloading = reloadClass.getConstructor().newInstance();
+            reloadClass.getMethod("setStateType", stateTypeClass).invoke(reloading, feeding);
+            reloadClass.getMethod("setCountDown", long.class).invoke(reloading, 1500L);
+            setValue.invoke(reloadKey, target, reloading);
+            dataClass.getField("reloadTimestamp").setLong(data, now - 200L);
+            var reloadSample = com.kinetic.hitbox.PlayerPoseHistory.live(target);
+            log("TaCZ 同步换弹：primary=" + reloadSample.gunAnimation()
+                    + " overlay=" + reloadSample.gunOverlayAnimation()
+                    + " time=" + reloadSample.gunOverlayTime());
+            failed += check("TaCZ 同步换弹：覆盖层优先选中 reload",
+                    "tac:reload:rifle".equals(reloadSample.gunOverlayAnimation()));
+            failed += check("TaCZ 同步换弹：时间来自绝对 reloadTimestamp",
+                    reloadSample.gunOverlayTime() > 0.15 && reloadSample.gunOverlayTime() < 0.25);
+
+            // 3) 近战：换弹结束后优先于开火。
+            setValue.invoke(reloadKey, target, idleReload);
+            setValue.invoke(meleeKey, target, 500L);
+            dataClass.getField("meleeTimestamp").setLong(data, now - 50L);
+            var meleeSample = com.kinetic.hitbox.PlayerPoseHistory.live(target);
+            log("TaCZ 同步近战：primary=" + meleeSample.gunAnimation()
+                    + " overlay=" + meleeSample.gunOverlayAnimation()
+                    + " time=" + meleeSample.gunOverlayTime());
+            failed += check("TaCZ 同步近战：覆盖层选中 melee",
+                    "tac:melee:rifle".equals(meleeSample.gunOverlayAnimation()));
+        } catch (Throwable t) {
+            log("TaCZ 同步覆盖检查异常：" + t);
+            failed++;
+        } finally {
+            if (target != null) {
+                retire(target);
+            }
+        }
+        return failed;
+    }
+
+    /**
+     * TaCZ 复核层自身的三类回归：形状推远后的非玩家重排、非玩家爆头配置、
+     * 单/多目标对同载具乘客使用不同的过滤谓词。
+     */
+    private static int taczResolverRegressionChecks(ServerLevel level) {
+        int failed = 0;
+        try {
+            Class<?> util = Class.forName("com.tacz.guns.util.EntityUtil");
+            var find = util.getMethod("findEntityOnPath",
+                    net.minecraft.world.entity.projectile.Projectile.class,
+                    net.minecraft.world.phys.Vec3.class, net.minecraft.world.phys.Vec3.class);
+            boolean shapeBefore = com.kinetic.hitbox.HitShapeToggle.disabled;
+            // 1) 模型把玩家命中推远后，原 AABB 后方的非玩家不能被跳过。
+            net.minecraft.world.entity.player.Player target =
+                    addTaczPoseTarget(level, "ResolveTarget", 0.5, 300.0, 0.5);
+            var zombie = net.minecraft.world.entity.EntityType.ZOMBIE.create(level);
+            zombie.moveTo(0.5, 300.0, 0.6);
+            zombie.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            level.addFreshEntity(zombie);
+            var arrow = new net.minecraft.world.entity.projectile.Arrow(
+                    net.minecraft.world.entity.EntityType.ARROW, level);
+            arrow.moveTo(0.5, 301.0, -1.0);
+            arrow.setDeltaMovement(0.0, 0.0, 5.0);
+            var from = new net.minecraft.world.phys.Vec3(0.5, 301.0, -3.0);
+            var to = new net.minecraft.world.phys.Vec3(0.5, 301.0, 4.0);
+            Object original;
+            try {
+                com.kinetic.hitbox.HitShapeToggle.disabled = true;
+                original = find.invoke(null, arrow, from, to);
+            } finally {
+                com.kinetic.hitbox.HitShapeToggle.disabled = shapeBefore;
+            }
+            Object shaped = find.invoke(null, arrow, from, to);
+            log("TaCZ 复核重排：original=" + (original == null ? "null" : entityOf(original))
+                    + " shaped=" + (shaped == null ? "null" : entityOf(shaped)));
+            failed += check("TaCZ 复核重排：对照原命中是玩家",
+                    original != null && entityOf(original) == target);
+            failed += check("TaCZ 复核重排：形状把玩家推远后改判更近的非玩家",
+                    shaped != null && entityOf(shaped) == zombie);
+            retire(zombie, target, arrow);
+
+            // 2) 非玩家的 headshot 必须使用 TaCZ 的 HeadShotAABBConfigRead 配置盒。
+            net.minecraft.world.entity.player.Player hsTarget =
+                    addTaczPoseTarget(level, "HeadshotTarget", 0.5, 312.0, 0.5);
+            var hsZombie = net.minecraft.world.entity.EntityType.ZOMBIE.create(level);
+            hsZombie.moveTo(0.55, 312.0, 0.5);
+            hsZombie.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            level.addFreshEntity(hsZombie);
+            var hsArrow = new net.minecraft.world.entity.projectile.Arrow(
+                    net.minecraft.world.entity.EntityType.ARROW, level);
+            hsArrow.moveTo(-1.0, 313.0, 0.7);
+            hsArrow.setDeltaMovement(5.0, 0.0, 0.0);
+            var hsFrom = new net.minecraft.world.phys.Vec3(-2.0, 313.0, 0.7);
+            var hsTo = new net.minecraft.world.phys.Vec3(3.0, 313.0, 0.7);
+            Object hsOriginal;
+            try {
+                com.kinetic.hitbox.HitShapeToggle.disabled = true;
+                hsOriginal = find.invoke(null, hsArrow, hsFrom, hsTo);
+            } finally {
+                com.kinetic.hitbox.HitShapeToggle.disabled = shapeBefore;
+            }
+            Class<?> headConfig = Class.forName("com.tacz.guns.config.util.HeadShotAABBConfigRead");
+            try {
+                headConfig.getMethod("addCheck", String.class)
+                        .invoke(null, "minecraft:zombie[-0.31,0.9,0.15,0.3,1.1,0.25]");
+                Object hsShaped = find.invoke(null, hsArrow, hsFrom, hsTo);
+                boolean headshot = hsShaped != null
+                        && (boolean) hsShaped.getClass().getMethod("isHeadshot").invoke(hsShaped);
+                Object hsHit = hsShaped == null ? null
+                        : hsShaped.getClass().getMethod("getHitPos").invoke(hsShaped);
+                Object cfg = headConfig.getMethod("getAABB",
+                        net.minecraft.resources.ResourceLocation.class).invoke(null,
+                        new net.minecraft.resources.ResourceLocation("minecraft", "zombie"));
+                log("TaCZ 复核爆头：original=" + (hsOriginal == null ? "null" : entityOf(hsOriginal))
+                        + " shaped=" + (hsShaped == null ? "null" : entityOf(hsShaped))
+                        + " headshot=" + headshot + " hit=" + hsHit + " rel="
+                        + (hsHit == null ? "null" : ((net.minecraft.world.phys.Vec3) hsHit)
+                                .subtract(hsZombie.position()))
+                        + " cfg=" + cfg + " zombie=" + hsZombie.position()
+                        + " bb=" + hsZombie.getBoundingBox());
+                failed += check("TaCZ 复核爆头：对照原命中是玩家",
+                        hsOriginal != null && entityOf(hsOriginal) == hsTarget);
+                failed += check("TaCZ 复核爆头：非玩家命中且读取自定义 AABB 配置",
+                        hsShaped != null && entityOf(hsShaped) == hsZombie && headshot);
+            } finally {
+                headConfig.getMethod("clearAABB").invoke(null);
+                headConfig.getMethod("init").invoke(null);
+            }
+            retire(hsZombie, hsTarget, hsArrow);
+
+            // 3) 单/多目标对同载具乘客的过滤差异。
+            var boat = net.minecraft.world.entity.EntityType.BOAT.create(level);
+            boat.moveTo(0.5, 324.0, 0.5);
+            level.addFreshEntity(boat);
+            var owner = addTaczPlayer(level, "FilterOwner", 0.5, 324.0, 0.5);
+            var passenger = addTaczPlayer(level, "FilterPassenger", 0.5, 324.0, 0.5);
+            boolean ownerRiding = owner.startRiding(boat, true);
+            boolean passengerRiding = passenger.startRiding(boat, true);
+            Class<?> resolver = Class.forName("com.kinetic.hitbox.TaczHitResolver");
+            Class<?> modeClass = Class.forName("com.kinetic.hitbox.TaczHitResolver$QueryMode");
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            Object singleMode = Enum.valueOf((Class) modeClass, "SINGLE");
+            @SuppressWarnings({"unchecked", "rawtypes"})
+            Object multiMode = Enum.valueOf((Class) modeClass, "MULTI");
+            var canHit = resolver.getDeclaredMethod("canHit", net.minecraft.world.entity.Entity.class,
+                    net.minecraft.world.entity.Entity.class, modeClass);
+            canHit.setAccessible(true);
+            boolean singleAllowed = (boolean) canHit.invoke(null, owner, passenger, singleMode);
+            boolean multiAllowed = (boolean) canHit.invoke(null, owner, passenger, multiMode);
+            log("TaCZ 复核过滤：ownerRiding=" + ownerRiding + " passengerRiding=" + passengerRiding
+                    + " single=" + singleAllowed + " multi=" + multiAllowed);
+            failed += check("TaCZ 复核过滤：夹具乘客确实同载具", ownerRiding && passengerRiding);
+            failed += check("TaCZ 复核过滤：单目标跳过同载具乘客", !singleAllowed);
+            failed += check("TaCZ 复核过滤：多目标保留同载具乘客", multiAllowed);
+            passenger.stopRiding();
+            owner.stopRiding();
+            retire(passenger, owner, boat);
+        } catch (Throwable t) {
+            log("TaCZ 复核回归异常：" + t);
+            t.printStackTrace();
+            failed++;
+        }
+        return failed;
+    }
+
+    private static net.minecraft.world.entity.player.Player taczSurvivalPlayer(
+            ServerLevel level, String name, double x, double y, double z) {
+        var player = net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), name));
+        player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+        player.moveTo(x, y, z, 0.0f, 0.0f);
+        player.xOld = x;
+        player.yOld = y;
+        player.zOld = z;
+        player.setYBodyRot(0.0f);
+        player.setYHeadRot(0.0f);
+        player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+        return player;
+    }
+
+    private static net.minecraft.world.entity.player.Player addTaczPlayer(
+            ServerLevel level, String name, double x, double y, double z) {
+        var player = taczSurvivalPlayer(level, name, x, y, z);
+        level.addFreshEntity(player);
+        return player;
+    }
+
+    private static net.minecraft.world.entity.player.Player addTaczPoseTarget(
+            ServerLevel level, String name, double x, double y, double z) {
+        var player = addTaczPlayer(level, name, x, y, z);
+        player.setPose(net.minecraft.world.entity.Pose.STANDING);
+        player.setOnGround(true);
+        player.refreshDimensions();
+        return player;
     }
 
     /**
@@ -1632,6 +1914,7 @@ public final class ServerSelfTest {
             ((net.minecraft.server.level.ServerPlayer) target)
                     .setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
             target.moveTo(0.5, 100.0, 0.5);
+            target.setOnGround(true);
             target.xOld = target.getX();
             target.yOld = target.getY();
             target.zOld = target.getZ();
@@ -1704,6 +1987,7 @@ public final class ServerSelfTest {
                         new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "Crowd" + i));
                 // 真实布局：64 人分散在 6 格间距的网格上（不是排成方阵让一发穿过）。
                 p.setPos(0.5 + (i % 8) * 6.0, 100.0, 0.5 + (i / 8) * 6.0);
+                p.setOnGround(true);
                 level.addFreshEntity(p);
                 crowd.add(p);
             }
@@ -1800,7 +2084,9 @@ public final class ServerSelfTest {
                     net.minecraftforge.common.util.FakePlayerFactory.get(level,
                             new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "Far"));
             near.setPos(0.5, 100.0, 0.5);
+            near.setOnGround(true);
             far.setPos(0.5, 100.0, 3.5);
+            far.setOnGround(true);
             level.addFreshEntity(near);
             level.addFreshEntity(far);
 
@@ -2005,6 +2291,7 @@ public final class ServerSelfTest {
                             new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(), "LayerProbe"));
             probe.moveTo(0.5, 100.0, 0.5);
             probe.setPose(net.minecraft.world.entity.Pose.STANDING);
+            probe.setOnGround(true);
             probe.refreshDimensions();
             probe.setYBodyRot(0.0f);
             probe.setYRot(0.0f);

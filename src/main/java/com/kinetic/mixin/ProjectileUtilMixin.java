@@ -5,6 +5,7 @@ import com.kinetic.hitbox.HitRig;
 import com.kinetic.hitbox.HitShapeProbe;
 import com.kinetic.hitbox.HitShapeToggle;
 import com.kinetic.hitbox.ProjectilePlayerHitQuery;
+import com.kinetic.hitbox.ProjectileQueryState;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -30,11 +31,8 @@ import java.util.function.Predicate;
 public class ProjectileUtilMixin {
 
     @Unique
-    private static Entity kinetic$bestShapeEntity;
-    @Unique
-    private static Vec3 kinetic$bestShapeHit;
-    @Unique
-    private static double kinetic$bestShapeDistance;
+    private static final ThreadLocal<ProjectileQueryState> kinetic$queryState =
+            ThreadLocal.withInitial(ProjectileQueryState::new);
 
     private static final String TARGET_METHOD =
             "getEntityHitResult(Lnet/minecraft/world/level/Level;Lnet/minecraft/world/entity/Entity;"
@@ -87,9 +85,7 @@ public class ProjectileUtilMixin {
     private static void kinetic$resetQueryState(Level level, Entity shooter, Vec3 start, Vec3 end,
                                                 AABB box, Predicate<Entity> filter, float inflate,
                                                 CallbackInfoReturnable<EntityHitResult> cir) {
-        kinetic$bestShapeEntity = null;
-        kinetic$bestShapeHit = null;
-        kinetic$bestShapeDistance = Double.MAX_VALUE;
+        kinetic$queryState.get().reset();
         if (HitShapeProbe.enabled) {
             HitShapeProbe.lastCandidateCount = 0;
             HitShapeProbe.lastPart = null;
@@ -120,16 +116,17 @@ public class ProjectileUtilMixin {
         }
         try {
             HitRig rig = ProjectilePlayerHitQuery.raycastPlayer(
-                    player, pose, start, end, inflate, probe);
+                    player, pose, start, end, inflate, probe, inflatedBounds);
             if (rig == null) {
                 return Optional.empty();
             }
             Vec3 hit = ProjectilePlayerHitQuery.worldHit(start, end, rig.hitFraction());
             double distance = start.distanceToSqr(hit);
-            if (distance < kinetic$bestShapeDistance) {
-                kinetic$bestShapeEntity = player;
-                kinetic$bestShapeHit = hit;
-                kinetic$bestShapeDistance = distance;
+            ProjectileQueryState state = kinetic$queryState.get();
+            if (distance < state.bestDistance) {
+                state.bestEntity = player;
+                state.bestHit = hit;
+                state.bestDistance = distance;
             }
             return Optional.of(hit);
         } catch (Throwable ignored) {
@@ -142,12 +139,11 @@ public class ProjectileUtilMixin {
             at = @At(value = "NEW", target = "net/minecraft/world/phys/EntityHitResult"))
     private static EntityHitResult kinetic$preserveShapeHitPosition(
             Entity entity, Operation<EntityHitResult> original) {
-        EntityHitResult result = entity == kinetic$bestShapeEntity && kinetic$bestShapeHit != null
-                ? new EntityHitResult(entity, kinetic$bestShapeHit)
+        ProjectileQueryState state = kinetic$queryState.get();
+        EntityHitResult result = entity == state.bestEntity && state.bestHit != null
+                ? new EntityHitResult(entity, state.bestHit)
                 : original.call(entity);
-        kinetic$bestShapeEntity = null;
-        kinetic$bestShapeHit = null;
-        kinetic$bestShapeDistance = Double.MAX_VALUE;
+        state.reset();
         return result;
     }
 }

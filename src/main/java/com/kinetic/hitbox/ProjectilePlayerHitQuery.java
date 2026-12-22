@@ -19,15 +19,28 @@ public final class ProjectilePlayerHitQuery {
     public enum SupportedPose {
         UNSUPPORTED,
         STANDING,
+        CROUCHING,
         PRONE
     }
 
+    /** 可随调用直接丢弃的形状求值失败；调用方应回退到本条投射物自己的原版 AABB 路径。 */
+    static final class ShapeUnavailableException extends RuntimeException {
+        ShapeUnavailableException() {
+            super("built-in player hit shape is unavailable");
+        }
+    }
+
+    private static final class Scratch {
+        private final double[] start = new double[3];
+        private final double[] end = new double[3];
+        private final double[] offset = new double[3];
+    }
+
+    private static final ThreadLocal<Scratch> SCRATCH = ThreadLocal.withInitial(Scratch::new);
     private static RigTemplate template;
     private static HitRig rig;
     private static boolean rigLayerKnown;
     private static boolean rigOuterLayer;
-    private static double[] localStart;
-    private static double[] localEnd;
 
     private ProjectilePlayerHitQuery() {
     }
@@ -88,7 +101,25 @@ public final class ProjectilePlayerHitQuery {
                 continue;
             }
 
-            HitRig hitRig = raycastPlayer(player, pose, start, end, inflate, probe);
+            HitRig hitRig;
+            try {
+                hitRig = raycastPlayer(player, pose, start, end, inflate, probe,
+                        player.getBoundingBox().inflate(inflate));
+            } catch (ShapeUnavailableException unavailable) {
+                // 资源和动画表达式求值失败时只对这一名候选回退它自己的原版膨胀盒，
+                // 不能把 Alex/卧姿硬套成静态 Steve，也不能把候选整个删掉。
+                Optional<Vec3> vanilla = clipVanilla(player,
+                        player.getBoundingBox().inflate(inflate), start, end);
+                if (vanilla.isPresent()) {
+                    double distance = start.distanceToSqr(vanilla.get());
+                    if (distance < bestDistance) {
+                        bestDistance = distance;
+                        bestEntity = player;
+                        bestHit = vanilla.get();
+                    }
+                }
+                continue;
+            }
             if (hitRig == null) {
                 continue;
             }
@@ -109,10 +140,27 @@ public final class ProjectilePlayerHitQuery {
         if (!BuiltinModelIndex.isBuiltinPlayerModel(HitPoseFactory.modelFor(player))) {
             return SupportedPose.UNSUPPORTED;
         }
-        if (player.getPose() == Pose.SWIMMING
-                && !player.isSwimming()
-                && !player.isFallFlying()) {
-            return SupportedPose.PRONE;
+        return classifyPose(player);
+    }
+
+    /** 只按服务端状态分类姿态，不读取模型能力；供每 tick 动画时钟使用。 */
+    static SupportedPose classifyPose(Player player) {
+        // 这些服务端状态会在客户端抢占主频道（死亡、载具、冲刺游泳、鞘翅、激流三叉戟、
+        // 爬梯、创造飞行等），当前没有对应的精确动画求值，宁可回退 AABB 也不能套错形状。
+        if (player.isDeadOrDying() || player.isSpectator() || player.isPassenger()
+                || player.isAutoSpinAttack() || player.isFallFlying() || player.isSwimming()
+                || player.getAbilities().flying || player.onClimbable()) {
+            return SupportedPose.UNSUPPORTED;
+        }
+        if (player.getPose() == Pose.SWIMMING) {
+            // 手写/兼容姿态里没有 isSwimming 的 SWIMMING 才是匍匐；ParCool 滑铲速度远高于爬行，
+            // 同一姿势却会在客户端走跑酷控制器。当前速度或最近 40 tick 曾高速都保守回退，
+            // 覆盖客户端 SlideLock 在滑铲停下后的尾部。
+            return isFastGroundMovement(player) || PlayerHitPoseClock.recentFastSwimming(player)
+                    ? SupportedPose.UNSUPPORTED : SupportedPose.PRONE;
+        }
+        if (player.getPose() == Pose.CROUCHING) {
+            return matchesCrouching(player) ? SupportedPose.CROUCHING : SupportedPose.UNSUPPORTED;
         }
         if (matchesStanding(player)) {
             return SupportedPose.STANDING;
@@ -127,30 +175,36 @@ public final class ProjectilePlayerHitQuery {
      */
     public static HitRig raycastPlayer(Player player, SupportedPose pose,
                                       Vec3 start, Vec3 end, double inflate, boolean recordProbe) {
+        return raycastPlayer(player, pose, start, end, inflate, recordProbe, null);
+    }
+
+    /**
+     * @param guard 本条投射物原版路径会裁剪的实体 AABB（世界坐标）。起点已在其中的射线
+     *              在原版 {@code AABB.clip} 里不会命中，形状路径必须先做同一守卫，否则
+     *              从盒内缝隙出发的多 tick 射线会反复命中。
+     */
+    public static HitRig raycastPlayer(Player player, SupportedPose pose,
+                                      Vec3 start, Vec3 end, double inflate, boolean recordProbe,
+                                      @Nullable AABB guard) {
         if (pose == SupportedPose.UNSUPPORTED) {
             throw new IllegalArgumentException("Player pose has no matching hit shape");
         }
         if (!Double.isFinite(inflate)) {
             throw new IllegalArgumentException("Projectile inflate must be finite");
         }
-        boolean prone = pose == SupportedPose.PRONE;
 
         HitPoseSample sample = PlayerPoseHistory.live(player);
+        if (sample == null) {
+            throw new ShapeUnavailableException();
+        }
         HitRig animated = HitPoseFactory.rigFor(player, sample);
+        if (animated == null) {
+            // 资源或表达式不可用时交给调用方回退本条候选的原版 AABB；不能用静态 Steve 顶替。
+            throw new ShapeUnavailableException();
+        }
         Gd656PeekCompat.Lean lean = Gd656PeekCompat.activeLean(player);
-        if (animated != null) {
-            return raycastWithRig(animated, pose, sample.bodyYaw(), sample.position(),
-                    start, end, inflate, recordProbe, false, lean);
-        }
-
-        // 旧静态形状只作资源求值失败时的回退；未知模型在 supportedPose 已被排除，不会套用 Steve。
-        HitRig hitRig = cachedRig();
-        if (hitRig == null || !hitRig.isBuilt()) {
-            throw new IllegalStateException("Built-in projectile hit shape is unavailable");
-        }
-
-        return raycastWithRig(hitRig, pose, player.yBodyRot, player.position(), start, end,
-                inflate, recordProbe, prone, lean);
+        return raycastWithRig(animated, pose, sample.bodyYaw(), sample.position(),
+                start, end, inflate, recordProbe, false, lean, guard);
     }
 
     /**
@@ -159,6 +213,12 @@ public final class ProjectilePlayerHitQuery {
      */
     public static HitRig raycastSample(Player player, HitPoseSample sample, Vec3 origin,
                                        Vec3 start, Vec3 end, double inflate, boolean recordProbe) {
+        return raycastSample(player, sample, origin, start, end, inflate, recordProbe, null);
+    }
+
+    public static HitRig raycastSample(Player player, HitPoseSample sample, Vec3 origin,
+                                       Vec3 start, Vec3 end, double inflate, boolean recordProbe,
+                                       @Nullable AABB guard) {
         if (sample.pose() == SupportedPose.UNSUPPORTED || !Double.isFinite(inflate)) {
             return null;
         }
@@ -167,29 +227,46 @@ public final class ProjectilePlayerHitQuery {
             return null;
         }
         return raycastWithRig(animated, sample.pose(), sample.bodyYaw(), origin,
-                start, end, inflate, recordProbe, false, Gd656PeekCompat.activeLean(player));
+                start, end, inflate, recordProbe, false, Gd656PeekCompat.activeLean(player), guard);
     }
 
     static HitRig raycastWithRig(HitRig hitRig, SupportedPose pose, float bodyYaw,
                                          Vec3 origin, Vec3 start, Vec3 end, double inflate,
                                          boolean recordProbe, boolean legacyProneTransform) {
         return raycastWithRig(hitRig, pose, bodyYaw, origin, start, end, inflate, recordProbe,
-                legacyProneTransform, null);
+                legacyProneTransform, null, null);
     }
 
     static HitRig raycastWithRig(HitRig hitRig, SupportedPose pose, float bodyYaw,
                                          Vec3 origin, Vec3 start, Vec3 end, double inflate,
                                          boolean recordProbe, boolean legacyProneTransform,
                                          @Nullable Gd656PeekCompat.Lean lean) {
+        return raycastWithRig(hitRig, pose, bodyYaw, origin, start, end, inflate, recordProbe,
+                legacyProneTransform, lean, null);
+    }
+
+    static HitRig raycastWithRig(HitRig hitRig, SupportedPose pose, float bodyYaw,
+                                         Vec3 origin, Vec3 start, Vec3 end, double inflate,
+                                         boolean recordProbe, boolean legacyProneTransform,
+                                         @Nullable Gd656PeekCompat.Lean lean,
+                                         @Nullable AABB guard) {
+        if (guard != null && guard.contains(start)) {
+            // 原版 AABB.clip 对起点在盒内的线段返回空（只接受从外部进入的 0<t<=1）。
+            // 形状求交没有这个语义，必须先在同一个世界空间订阅盒上补齐守卫。
+            return null;
+        }
+        Scratch scratch = SCRATCH.get();
+        double[] startLocal = scratch.start;
+        double[] endLocal = scratch.end;
+        double[] offset = scratch.offset;
+        Vec3 adjustedOrigin = shapeOrigin(origin, pose, bodyYaw, lean, offset);
         double yaw = Math.toRadians(180.0 - bodyYaw);
         double cos = Math.cos(yaw);
         double sin = Math.sin(yaw);
-        double[] startLocal = scratchStart();
-        double[] endLocal = scratchEnd();
-        toLocalWithPeek(start.x - origin.x, start.y - origin.y, start.z - origin.z,
-                legacyProneTransform, cos, sin, bodyYaw, lean, startLocal);
-        toLocalWithPeek(end.x - origin.x, end.y - origin.y, end.z - origin.z,
-                legacyProneTransform, cos, sin, bodyYaw, lean, endLocal);
+        toLocalWithPeek(start.x - adjustedOrigin.x, start.y - adjustedOrigin.y,
+                start.z - adjustedOrigin.z, legacyProneTransform, cos, sin, bodyYaw, lean, startLocal);
+        toLocalWithPeek(end.x - adjustedOrigin.x, end.y - adjustedOrigin.y,
+                end.z - adjustedOrigin.z, legacyProneTransform, cos, sin, bodyYaw, lean, endLocal);
 
         boolean hit = hitRig.raycastSegment(startLocal[0], startLocal[1], startLocal[2],
                 endLocal[0], endLocal[1], endLocal[2], inflate);
@@ -208,6 +285,24 @@ public final class ProjectilePlayerHitQuery {
         return hit ? hitRig : null;
     }
 
+    /**
+     * 把实体原点搬到可见模型的原点：渲染链在姿态之后有一个 {@code translate(0, 0.01, 0)}，
+     * 蹲伏还由原版 {@code PlayerRenderer.getRenderOffset} 在渲染前下移 0.125。
+     * 后者在 GD 整体侧倾之外，前者在侧倾之内，所以只能把 {@code +0.01} 按探头矩阵旋转。
+     */
+    static Vec3 shapeOrigin(Vec3 origin, SupportedPose pose, float bodyYaw,
+                            @Nullable Gd656PeekCompat.Lean lean, double[] offset) {
+        // 原版蹲伏偏移由 EntityRenderDispatcher 在 RenderPlayerEvent 之前直接平移到世界 Y；
+        // 模型的 +0.01 则在 setupRotations 之后，并位于 GD 整体侧倾矩阵之内。两者顺序不能合并。
+        double worldY = pose == SupportedPose.CROUCHING ? -0.125 : 0.0;
+        if (lean == null) {
+            return new Vec3(origin.x, origin.y + worldY + 0.01, origin.z);
+        }
+        Gd656PeekCompat.forwardLeanVector(0.0, 0.01, 0.0, bodyYaw, lean.angleDegrees(), offset);
+        return new Vec3(origin.x + offset[0], origin.y + worldY + offset[1],
+                origin.z + offset[2]);
+    }
+
     /** Maps a hit fraction on the original world-space segment to its world hit position. */
     public static Vec3 worldHit(Vec3 start, Vec3 end, double fraction) {
         return new Vec3(
@@ -217,7 +312,7 @@ public final class ProjectilePlayerHitQuery {
     }
 
     /** Cached immutable-pose shape shared by the supported projectile adapters. */
-    public static HitRig cachedRig() {
+    public static synchronized HitRig cachedRig() {
         boolean outerLayer = PlayerHitboxLayer.outerSkin();
         if (rigLayerKnown && rigOuterLayer == outerLayer) {
             return rig;
@@ -239,11 +334,20 @@ public final class ProjectilePlayerHitQuery {
     }
 
     private static boolean matchesStanding(Player player) {
-        return Math.abs(player.getBbHeight() - 1.8D) < 0.01D
-                && !player.isPassenger()
-                && !player.isSwimming()
-                && !player.isFallFlying()
+        return player.onGround()
+                && Math.abs(player.getBbHeight() - 1.8D) < 0.01D
                 && player.getPose() == Pose.STANDING;
+    }
+
+    private static boolean matchesCrouching(Player player) {
+        return player.onGround()
+                && Math.abs(player.getBbHeight() - 1.5D) < 0.01D
+                && player.getPose() == Pose.CROUCHING;
+    }
+
+    /** 与客户端 {@code AnimationRegister.isFastGroundMovement} 同一门槛。 */
+    private static boolean isFastGroundMovement(Player player) {
+        return player.getDeltaMovement().horizontalDistanceSqr() > 0.04D;
     }
 
     private static void resetProbe() {
@@ -253,21 +357,8 @@ public final class ProjectilePlayerHitQuery {
         HitShapeProbe.lastHit = false;
     }
 
-    private static double[] scratchStart() {
-        if (localStart == null) {
-            localStart = new double[3];
-            localEnd = new double[3];
-        }
-        return localStart;
-    }
-
-    private static double[] scratchEnd() {
-        scratchStart();
-        return localEnd;
-    }
-
     /**
-     * 姿态不受支持（蹲伏、骑乘、未知模型等）时仍沿用原版膨胀 AABB；若 GD656Peek
+     * 姿态不受支持（骑乘、真实游泳、鞘翅、空中、未知模型等）时仍沿用原版膨胀 AABB；若 GD656Peek
      * 正在探头，则把射线先逆变换到未侧倾的局部空间再裁剪同一个 AABB。返回的命中点
      * 仍投影回原始世界线段，候选距离与调用方逻辑不因旋转而改变。
      */

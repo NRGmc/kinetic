@@ -29,19 +29,19 @@ class ProneTransformTest {
     @Test
     void headAndFeetLandWhereExpected() {
         double[] p = new double[3];
-        // 头顶 (y=1.8) 放平后应在 +Z 约 0.9、高度 0.25
+        // 头朝模型局部 -Z（与渲染 Root 的 90° X 旋转一致）：头顶在 -0.9、高度 0.25
         ProneTransform.standingToProne(0, 1.8, 0, p);
-        assertEquals(0.9, p[2], 1e-9, "头应在 +Z 0.9");
+        assertEquals(-0.9, p[2], 1e-9, "头应在 -Z 0.9");
         assertEquals(0.25, p[1], 1e-9, "头高度应为 0.25");
-        // 脚 (y=0) 放平后应在 -Z 约 0.9
+        // 脚 (y=0) 放平后应在 +Z 约 0.9
         ProneTransform.standingToProne(0, 0, 0, p);
-        assertEquals(-0.9, p[2], 1e-9, "脚应在 -Z 0.9");
+        assertEquals(0.9, p[2], 1e-9, "脚应在 +Z 0.9");
         // 放平后身体总长应约等于站立身高
         double[] head = new double[3];
         double[] feet = new double[3];
         ProneTransform.standingToProne(0, 1.8, 0, head);
         ProneTransform.standingToProne(0, 0, 0, feet);
-        assertEquals(1.8, head[2] - feet[2], 1e-9, "放平后长度应等于身高");
+        assertEquals(1.8, feet[2] - head[2], 1e-9, "放平后长度应等于身高");
     }
 
     @Test
@@ -49,9 +49,9 @@ class ProneTransformTest {
         double[] p = new double[3];
         // 站立时 z ∈ [-0.125, 0.125]（身体厚 0.25）→ 趴姿 y ∈ [0.125, 0.375]
         ProneTransform.standingToProne(0, 1.0, -0.125, p);
-        assertEquals(0.375, p[1], 1e-9);
-        ProneTransform.standingToProne(0, 1.0, 0.125, p);
         assertEquals(0.125, p[1], 1e-9);
+        ProneTransform.standingToProne(0, 1.0, 0.125, p);
+        assertEquals(0.375, p[1], 1e-9);
         assertTrue(p[1] > 0, "趴姿高度必须在地面以上");
     }
 }

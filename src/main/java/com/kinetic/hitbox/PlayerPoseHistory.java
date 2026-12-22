@@ -4,12 +4,15 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.Collections;
 import java.util.LinkedList;
+import java.util.Map;
 import java.util.WeakHashMap;
 
 /** 与 TaCZ HitboxHelper.onPlayerTick 同点采样的有界姿态历史。仅服务端线程访问。 */
 public final class PlayerPoseHistory {
-    private static final WeakHashMap<Player, LinkedList<HitPoseSample>> SAMPLES = new WeakHashMap<>();
+    private static final Map<Player, LinkedList<HitPoseSample>> SAMPLES =
+            Collections.synchronizedMap(new WeakHashMap<>());
     private static volatile int capacity = 20;
 
     private PlayerPoseHistory() {
@@ -31,7 +34,9 @@ public final class PlayerPoseHistory {
         HitPoseSample live = HitPoseFactory.live(player);
         HitPoseSample sample = new HitPoseSample(live.tick(), live.position(), velocity,
                 live.bodyYaw(), live.headYaw(), live.pitch(), live.pose(), live.modelId(),
-                live.gunAnimation(), live.walkPhase(), live.moving(), live.sprinting(), live.sneaking());
+                live.gunAnimation(), live.animationTime(), live.moving(), live.sprinting(),
+                live.sneaking(), live.gunOverlayAnimation(), live.gunOverlayTime(),
+                live.boundingBox());
         LinkedList<HitPoseSample> samples = previous;
         if (samples == null) {
             samples = new LinkedList<>();

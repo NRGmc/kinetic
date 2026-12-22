@@ -7,6 +7,8 @@ import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Method;
+import java.util.Collections;
+import java.util.Map;
 import java.util.WeakHashMap;
 
 /**
@@ -41,7 +43,8 @@ public final class Gd656PeekCompat {
         private Lean lean;
     }
 
-    private static final WeakHashMap<Player, CacheEntry> CACHE = new WeakHashMap<>();
+    private static final Map<Player, CacheEntry> CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>());
     private static volatile boolean initialised;
     private static volatile boolean available;
     private static Method currentAngle;
@@ -166,6 +169,29 @@ public final class Gd656PeekCompat {
         double x1 = cy * x + sy * z;
         double z1 = -sy * x + cy * z;
         x1 += SHIFT_PER_DEGREE * angleDegrees;
+        double x2 = ca * x1 - sa * y;
+        double y2 = sa * x1 + ca * y;
+        out[0] = cy * x2 - sy * z1;
+        out[1] = y2;
+        out[2] = sy * x2 + cy * z1;
+    }
+
+    /**
+     * 只旋转一个相对位移向量，不叠加探头平移。用于把模型空间的 {@code (0, y, 0)}
+     * 偏移换算成世界空间；渲染端的 {@code translate(0, 0.01, 0)} 位于探头旋转之后，
+     * 所以不能简单地在世界 Y 上相加。
+     */
+    public static void forwardLeanVector(double x, double y, double z, float bodyYawDegrees,
+                                         double angleDegrees, double[] out) {
+        double yaw = Math.toRadians(bodyYawDegrees);
+        double angle = Math.toRadians(angleDegrees);
+        double cy = Math.cos(yaw);
+        double sy = Math.sin(yaw);
+        double ca = Math.cos(angle);
+        double sa = Math.sin(angle);
+
+        double x1 = cy * x + sy * z;
+        double z1 = -sy * x + cy * z;
         double x2 = ca * x1 - sa * y;
         double y2 = sa * x1 + ca * y;
         out[0] = cy * x2 - sy * z1;

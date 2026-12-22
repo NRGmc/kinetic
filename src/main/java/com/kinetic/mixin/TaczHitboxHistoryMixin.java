@@ -15,14 +15,22 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Pseudo
 @Mixin(targets = "com.tacz.guns.util.HitboxHelper", remap = false)
 public class TaczHitboxHistoryMixin {
+    private static boolean kinetic$capacityInitialised;
+
     static {
         TaczGunPoseProvider.register();
     }
 
     @Inject(method = "onPlayerTick", at = @At("TAIL"), require = 0)
     private static void kinetic$capturePose(Player player, CallbackInfo ci) {
-        PlayerPoseHistory.capacity(Mth.floor(
-                (Double) OtherConfig.SERVER_HITBOX_LATENCY_MAX_SAVE_MS.get() / 1000.0 * 20.0 + 0.5));
+        if (!kinetic$capacityInitialised) {
+            // TaCZ 的 SAVE_TICK 是 static final，只在 HitboxHelper 类初始化时读取一次配置。
+            // 每次采集重新读配置会让运行期改配置后的队列长度与 TaCZ 错位；这里同样冻结。
+            PlayerPoseHistory.capacity(Mth.floor(
+                    (Double) OtherConfig.SERVER_HITBOX_LATENCY_MAX_SAVE_MS.get()
+                            / 1000.0 * 20.0 + 0.5));
+            kinetic$capacityInitialised = true;
+        }
         PlayerPoseHistory.capture(player);
     }
 

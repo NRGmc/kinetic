@@ -38,7 +38,7 @@ class HitFrameTransformTest {
         double[] w = new double[3];
         HitFrameTransform.toWorld(0.5, 100.0, 0.5, 0f, true, 0, 1.8, 0, w);
         assertEquals(100.25, w[1], 1e-9, "趴姿头部高度应为 0.25");
-        // yaw=0 时 yaw=180°，朝向 -Z，所以头在 z = 0.5 - 0.9
-        assertEquals(0.5 - 0.9, w[2], 1e-9, "趴姿头部应在朝向侧 0.9 处");
+        // yaw=0 时局部 -Z 朝世界 +Z，所以头在 z = 0.5 + 0.9
+        assertEquals(0.5 + 0.9, w[2], 1e-9, "趴姿头部应在朝向侧 0.9 处");
     }
 }

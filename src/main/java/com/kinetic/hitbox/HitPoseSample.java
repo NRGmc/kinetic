@@ -1,6 +1,7 @@
 package com.kinetic.hitbox;
 
 import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.AABB;
 import org.jetbrains.annotations.Nullable;
 
 /**
@@ -9,6 +10,9 @@ import org.jetbrains.annotations.Nullable;
  * @param velocity TaCZ 同构的相邻位置差（不是 entity.deltaMovement）
  * @param headYaw  渲染语法的 netHeadYaw（-85..85，符号与 KINETIC 一致）
  * @param pitch    渲染语法的 headPitch（-XRot）
+ * @param animationTime 主频道当前动画已播放秒数（服务端按主频道状态起点镜像，不是步幅相位）
+ * @param gunOverlayAnimation 枪械一次性频道（开火/换弹/近战）的覆盖动画；null 表示没有
+ * @param gunOverlayTime    覆盖动画已播放秒数（PLAY_ONCE，超过长度夹到末帧）
  */
 public record HitPoseSample(
         long tick,
@@ -20,8 +24,25 @@ public record HitPoseSample(
         ProjectilePlayerHitQuery.SupportedPose pose,
         String modelId,
         @Nullable String gunAnimation,
-        double walkPhase,
+        double animationTime,
         boolean moving,
         boolean sprinting,
-        boolean sneaking) {
+        boolean sneaking,
+        @Nullable String gunOverlayAnimation,
+        double gunOverlayTime,
+        @Nullable AABB boundingBox) {
+
+    /**
+     * 兼容旧测试构造：不带服务端 AABB 的样本仍可用于离线几何求值，
+     * 但不能用于 TaCZ 历史队列的一致性校验。
+     */
+    public HitPoseSample(long tick, Vec3 position, Vec3 velocity, float bodyYaw,
+                         float headYaw, float pitch,
+                         ProjectilePlayerHitQuery.SupportedPose pose, String modelId,
+                         @Nullable String gunAnimation, double animationTime,
+                         boolean moving, boolean sprinting, boolean sneaking) {
+        this(tick, position, velocity, bodyYaw, headYaw, pitch, pose, modelId,
+                gunAnimation, animationTime, moving, sprinting, sneaking,
+                null, 0.0, null);
+    }
 }

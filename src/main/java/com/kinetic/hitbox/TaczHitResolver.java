@@ -2,9 +2,11 @@ package com.kinetic.hitbox;
 
 import com.tacz.guns.config.common.AmmoConfig;
 import com.tacz.guns.config.common.OtherConfig;
+import com.tacz.guns.config.util.HeadShotAABBConfigRead;
 import com.tacz.guns.entity.EntityKineticBullet;
 import com.tacz.guns.util.EntityUtil;
 import com.tacz.guns.util.HitboxHelper;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Entity;
@@ -13,6 +15,7 @@ import net.minecraft.world.entity.projectile.Projectile;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.scores.Team;
+import net.minecraftforge.registries.ForgeRegistries;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -27,7 +30,12 @@ public final class TaczHitResolver {
     private static final int MAX_CANDIDATES_PER_SHOT = 96;
     private static final double MAX_HISTORY_MARGIN = 16.0;
 
-    private record SampleFrame(HitPoseSample sample, Vec3 origin) {
+    private enum QueryMode {
+        SINGLE,
+        MULTI
+    }
+
+    private record SampleFrame(HitPoseSample sample, Vec3 origin, AABB guard) {
     }
 
     private record Evaluation(boolean available, Hit hit) {
@@ -44,12 +52,14 @@ public final class TaczHitResolver {
         EntityKineticBullet.EntityResult original = (EntityKineticBullet.EntityResult) originalObject;
         Entity owner = projectile.getOwner();
         Entity originalEntity = original == null ? null : original.getEntity();
-        boolean originalWasPlayer = originalEntity instanceof Player;
         // GD656Peek 0.1.1 在 TaCZ 的 getHitResult HEAD 直接返回玩家命中，绕过了 TaCZ 的
-        // 伤害忽略/队伍过滤；进入 KINETIC 复核前按同一谓词丢掉这类原结果。
-        if (originalEntity instanceof Player originalPlayer && !canHit(owner, originalPlayer)) {
+        // 伤害忽略/队伍过滤；进入 KINETIC 复核前按单目标谓词丢掉这类原结果。
+        boolean originalPlayerFiltered = false;
+        if (originalEntity instanceof Player originalPlayer
+                && !canHit(owner, originalPlayer, QueryMode.SINGLE)) {
             original = null;
             originalEntity = null;
+            originalPlayerFiltered = true;
         }
         double originalDistance = original == null ? Double.POSITIVE_INFINITY
                 : start.distanceToSqr(original.getHitPos());
@@ -60,7 +70,7 @@ public final class TaczHitResolver {
             HitShapeProbe.lastBranch = original == null ? "orig-null" : "orig-hit";
         }
 
-        List<Player> candidates = candidates(projectile, owner);
+        List<Player> candidates = candidates(projectile, owner, QueryMode.SINGLE);
         if (candidates == null) {
             return original;
         }
@@ -75,62 +85,60 @@ public final class TaczHitResolver {
             }
         }
 
-        // 原玩家目标被模型否决（或被过滤掉）后，同一线段后方的非玩家目标不能一起丢失：
-        // TaCZ 的 single 只返回最近的一个结果，这里按它同样的候选盒/过滤/AABB 窄相补查。
-        boolean originalPlayerInvalidated = false;
-
-        // 原目标可能因历史位置而不在当前候选粗盒里；它也必须参与同一套样本判定。
         if (originalEvaluation != null) {
             if (!originalEvaluation.available()) {
                 if (HitShapeProbe.enabled) {
                     HitShapeProbe.lastBranch += "/fallback";
                 }
-                // 样本缺失时该玩家保持原结果，不得被中性形状否决，也不能挡住更近的有效目标。
+                // 样本缺失时原结果保留；只有另一名玩家有可用且更近的模型命中才替换。
                 if (best == null || originalDistance <= best.distanceSq()) {
                     return original;
                 }
                 return best.result();
             }
             if (originalEvaluation.hit() == null) {
-                originalPlayerInvalidated = true;
                 if (HitShapeProbe.enabled) {
                     HitShapeProbe.lastBranch += "/veto";
                 }
-                // 模型明确未命中：不是直接丢掉整发，而是允许下一个真实目标。
-            } else {
-                if (HitShapeProbe.enabled) {
-                    HitShapeProbe.lastBranch += "/keep";
+                // 原玩家被模型明确否决：删除它，但同一线段后方最近的真实目标仍须保留。
+                Hit nonPlayer = nearestNonPlayer(projectile, owner, start, end);
+                if (nonPlayer != null && (best == null || nonPlayer.distanceSq() < best.distanceSq())) {
+                    best = nonPlayer;
                 }
-                if (best == null || originalEvaluation.hit().distanceSq() < best.distanceSq()) {
-                    best = originalEvaluation.hit();
+                return best == null ? null : best.result();
+            }
+            if (HitShapeProbe.enabled) {
+                HitShapeProbe.lastBranch += "/keep";
+            }
+            if (best == null || originalEvaluation.hit().distanceSq() < best.distanceSq()) {
+                best = originalEvaluation.hit();
+            }
+            // 原玩家是 TaCZ 的最近 AABB 命中，所以非玩家不可能比 originalDistance 更近。
+            // 模型把玩家命中推远之后，必须补查原 AABB 之外的最近非玩家，否则会跨过它继续命中玩家。
+            if (best.distanceSq() > originalDistance) {
+                Hit nonPlayer = nearestNonPlayer(projectile, owner, start, end);
+                if (nonPlayer != null && nonPlayer.distanceSq() < best.distanceSq()) {
+                    best = nonPlayer;
                 }
             }
-        } else if (originalWasPlayer && original == null) {
-            originalPlayerInvalidated = true;
+            return best.result();
         }
 
-        if (originalPlayerInvalidated) {
+        if (originalPlayerFiltered) {
+            // 原结果是绕过过滤的玩家命中。丢掉它之后，按 TaCZ 会看到的单目标候选重新选最近：
+            // 其余玩家用模型形状，非玩家用同一固定 AABB。
             Hit nonPlayer = nearestNonPlayer(projectile, owner, start, end);
             if (nonPlayer != null && (best == null || nonPlayer.distanceSq() < best.distanceSq())) {
                 best = nonPlayer;
             }
+            return best == null ? null : best.result();
         }
 
-        if (best == null) {
-            if (originalPlayerInvalidated) {
-                return null;
-            }
-            if (HitShapeProbe.enabled && original == null) {
-                HitShapeProbe.lastBranch += "/add-none";
-            }
-            return original;
+        if (best != null && (original == null || best.distanceSq() < originalDistance)) {
+            return best.result();
         }
         if (HitShapeProbe.enabled && original == null) {
-            HitShapeProbe.lastBranch += "/add-hit";
-        }
-        if (originalPlayerInvalidated || originalEntity instanceof Player
-                || best.distanceSq() < originalDistance) {
-            return best.result();
+            HitShapeProbe.lastBranch += "/add-none";
         }
         return original;
     }
@@ -145,7 +153,7 @@ public final class TaczHitResolver {
         Hit best = null;
         for (Entity candidate : projectile.level().getEntities(projectile, box,
                 entity -> entity != null && entity.isPickable() && !entity.isSpectator())) {
-            if (candidate instanceof Player || !canHit(owner, candidate)) {
+            if (candidate instanceof Player || !canHit(owner, candidate, QueryMode.SINGLE)) {
                 continue;
             }
             var hitPos = HitboxHelper.getFixedBoundingBox(candidate, owner).clip(start, end);
@@ -156,8 +164,7 @@ public final class TaczHitResolver {
             double distanceSq = start.distanceToSqr(point);
             if (best == null || distanceSq < best.distanceSq()) {
                 Vec3 relative = point.subtract(candidate.position());
-                float eyeHeight = candidate.getEyeHeight();
-                boolean headshot = relative.y > eyeHeight - 0.25 && relative.y < eyeHeight + 0.25;
+                boolean headshot = isHeadshot(candidate, relative);
                 best = new Hit(candidate, new EntityKineticBullet.EntityResult(candidate, point, headshot),
                         distanceSq);
             }
@@ -171,8 +178,9 @@ public final class TaczHitResolver {
         Entity owner = projectile.getOwner();
         // 先清掉 GD656Peek 在 TaCZ 过滤前塞入的非法玩家结果；无论候选预算是否超限，
         // 都不能让这些结果在“整发回退原结果”时重新漏回调用方。
-        List<EntityKineticBullet.EntityResult> allowed = dropDisallowedPlayers(owner, original);
-        List<Player> candidates = candidates(projectile, owner);
+        List<EntityKineticBullet.EntityResult> allowed = dropDisallowedPlayers(owner, original,
+                QueryMode.MULTI);
+        List<Player> candidates = candidates(projectile, owner, QueryMode.MULTI);
         if (candidates == null) {
             return allowed;
         }
@@ -206,7 +214,8 @@ public final class TaczHitResolver {
                 continue;
             }
             Hit hit = evaluate(candidate, owner, start, end, evaluations).hit();
-            if (hit != null) {
+            // TaCZ 的 findEntitiesOnPath 只在 getHitResult 成功后再检查 isAlive()。
+            if (hit != null && candidate.isAlive()) {
                 work.add(hit.result());
                 changed = true;
             }
@@ -232,11 +241,11 @@ public final class TaczHitResolver {
      * 保持正常 TaCZ 路径的零分配与原有列表身份。
      */
     private static List<EntityKineticBullet.EntityResult> dropDisallowedPlayers(
-            Entity owner, List<EntityKineticBullet.EntityResult> original) {
+            Entity owner, List<EntityKineticBullet.EntityResult> original, QueryMode mode) {
         int first = -1;
         for (int i = 0; i < original.size(); i++) {
             Entity entity = original.get(i).getEntity();
-            if (entity instanceof Player player && !canHit(owner, player)) {
+            if (entity instanceof Player player && !canHit(owner, player, mode)) {
                 first = i;
                 break;
             }
@@ -249,7 +258,7 @@ public final class TaczHitResolver {
         for (int i = first; i < original.size(); i++) {
             EntityKineticBullet.EntityResult result = original.get(i);
             Entity entity = result.getEntity();
-            if (entity instanceof Player player && !canHit(owner, player)) {
+            if (entity instanceof Player player && !canHit(owner, player, mode)) {
                 continue;
             }
             kept.add(result);
@@ -275,7 +284,7 @@ public final class TaczHitResolver {
             return Evaluation.UNAVAILABLE;
         }
         HitRig rig = ProjectilePlayerHitQuery.raycastSample(player, frame.sample(), frame.origin(),
-                start, end, 0.0, false);
+                start, end, 0.0, false, frame.guard());
         Hit hit = null;
         if (rig != null) {
             Vec3 point = ProjectilePlayerHitQuery.worldHit(start, end, rig.hitFraction());
@@ -294,18 +303,19 @@ public final class TaczHitResolver {
         }
         boolean latency = OtherConfig.SERVER_HITBOX_LATENCY_FIX.get();
         HitPoseSample sample;
-        if (latency && player instanceof ServerPlayer serverTarget && owner instanceof ServerPlayer serverOwner) {
+        if (latency && player instanceof ServerPlayer serverTarget
+                && owner instanceof ServerPlayer serverOwner) {
             int ping = Mth.floor(serverOwner.latency / 1000.0 * 20.0 + 0.5);
             sample = PlayerPoseHistory.at(serverTarget, ping);
-            if (sample == null) {
+            if (sample == null || sample.boundingBox() == null) {
                 return null;
             }
             Vec3 expectedVelocity = HitboxHelper.getVelocity(serverTarget, ping);
             AABB expectedBox = HitboxHelper.getBoundingBox(serverTarget, ping);
+            // 只比中心/速度无法发现"位置相同但姿态已经变了"的旧样本（蹲/站高度、卧姿形状
+            // 或宽度不同）；必须比对六个边界。样本 AABB 来自同一 tick 的玩家 AABB。
             if (!same(sample.velocity(), expectedVelocity)
-                    || Math.abs(expectedBox.minY - sample.position().y) > 1.0e-6
-                    || Math.abs((expectedBox.minX + expectedBox.maxX) * 0.5 - sample.position().x) > 1.0e-6
-                    || Math.abs((expectedBox.minZ + expectedBox.maxZ) * 0.5 - sample.position().z) > 1.0e-6) {
+                    || !same(expectedBox, sample.boundingBox())) {
                 return null;
             }
         } else {
@@ -322,7 +332,9 @@ public final class TaczHitResolver {
             double offset = OtherConfig.SERVER_HITBOX_OFFSET.get() - 5.0;
             origin = origin.add(sample.velocity().scale(offset));
         }
-        return new SampleFrame(sample, origin);
+        // 守卫和 TaCZ 原版窄相必须是同一个固定盒（同样包含历史、速度扩展和位移补偿）。
+        AABB guard = HitboxHelper.getFixedBoundingBox(player, owner);
+        return new SampleFrame(sample, origin, guard);
     }
 
     private static boolean same(Vec3 a, Vec3 b) {
@@ -330,23 +342,55 @@ public final class TaczHitResolver {
                 && Math.abs(a.z - b.z) <= 1.0e-6;
     }
 
+    private static boolean same(AABB a, AABB b) {
+        return Math.abs(a.minX - b.minX) <= 1.0e-6 && Math.abs(a.minY - b.minY) <= 1.0e-6
+                && Math.abs(a.minZ - b.minZ) <= 1.0e-6 && Math.abs(a.maxX - b.maxX) <= 1.0e-6
+                && Math.abs(a.maxY - b.maxY) <= 1.0e-6 && Math.abs(a.maxZ - b.maxZ) <= 1.0e-6;
+    }
+
+    private static boolean isHeadshot(Entity candidate, Vec3 relative) {
+        ResourceLocation id = ForgeRegistries.ENTITY_TYPES.getKey(candidate.getType());
+        AABB configured = id == null ? null : HeadShotAABBConfigRead.getAABB(id);
+        if (configured != null) {
+            return configured.contains(relative);
+        }
+        float eyeHeight = candidate.getEyeHeight();
+        return relative.y > eyeHeight - 0.25 && relative.y < eyeHeight + 0.25;
+    }
+
     /** 当前扫掠 + 模型外伸 + 有界历史位移；收集不全时整发回退。 */
-    private static List<Player> candidates(Projectile projectile, Entity owner) {
+    private static List<Player> candidates(Projectile projectile, Entity owner, QueryMode mode) {
         int ping = owner instanceof ServerPlayer serverOwner && OtherConfig.SERVER_HITBOX_LATENCY_FIX.get()
                 ? Math.max(0, Mth.floor(serverOwner.latency / 1000.0 * 20.0 + 0.5)) : 0;
         double margin = 2.0 + Math.min(MAX_HISTORY_MARGIN, ping * 0.8);
         AABB box = projectile.getBoundingBox().expandTowards(projectile.getDeltaMovement()).inflate(margin);
         List<Player> players = projectile.level().getEntitiesOfClass(Player.class, box,
-                entity -> canHit(owner, entity));
+                entity -> canHit(owner, entity, mode));
         return players.size() > MAX_CANDIDATES_PER_SHOT ? null : players;
     }
 
-    /** 与 TaCZ EntityUtil 的 PROJECTILE_TARGETS / getHitResult 过滤保持一致。 */
-    private static boolean canHit(Entity owner, Entity candidate) {
-        if (!candidate.isPickable() || candidate.isSpectator() || !candidate.isAlive()) {
+    /**
+     * 与 TaCZ EntityUtil 的 PROJECTILE_TARGETS / getHitResult 过滤保持一致。
+     * 单目标 findEntityOnPath 跳过同载具乘客；多目标 findEntitiesOnPath 只跳过
+     * {@code owner.getVehicle()} 本身，其他乘客仍可命中（TaCZ 1.2.0-hotfix 字节码）。
+     */
+    private static boolean canHit(Entity owner, Entity candidate, QueryMode mode) {
+        if (!candidate.isPickable() || candidate.isSpectator()) {
             return false;
         }
-        if (owner == candidate || (owner != null && candidate.isPassengerOfSameVehicle(owner))) {
+        // 多目标的 findEntitiesOnPath 只在 getHitResult 之后检查 isAlive；把它并入
+        // 候选过滤不改变正常结果，同时挡住 GD656Peek 注入的死亡玩家结果。
+        if (mode == QueryMode.MULTI && !candidate.isAlive()) {
+            return false;
+        }
+        if (owner == candidate) {
+            return false;
+        }
+        if (mode == QueryMode.SINGLE) {
+            if (owner != null && candidate.isPassengerOfSameVehicle(owner)) {
+                return false;
+            }
+        } else if (owner != null && candidate.equals(owner.getVehicle())) {
             return false;
         }
         if (EntityUtil.isBulletDamageIgnored(candidate)) {

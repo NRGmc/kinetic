@@ -6,21 +6,30 @@ import com.kinetic.capability.ModelSelectionService;
 import com.kinetic.model.catalog.builtin.BuiltinModelIndex;
 import com.kinetic.model.service.ServerModelService;
 import net.minecraft.util.Mth;
+import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
 import java.util.WeakHashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** 按服务端样本求值内置玩家动画，生成与可见动作对应的逐立方体命中形状。 */
 final class HitPoseFactory {
     interface GunAnimationProvider {
         @Nullable
-        String resolve(Player player, ProjectilePlayerHitQuery.SupportedPose pose,
-                       boolean moving, boolean sprinting);
+        GunPose resolve(Player player, ProjectilePlayerHitQuery.SupportedPose pose,
+                        boolean moving, boolean sprinting);
+    }
+
+    /**
+     * 枪械频道选中的动画：主频道提供 hold/aim/run/climb，一次性频道提供开火/换弹/近战覆盖，
+     * 与客户端“主频道 + fire 频道”两层实际叠法一致。
+     */
+    record GunPose(String animationName, @Nullable String overlayAnimation, double overlayTime) {
     }
 
     private record PoseAssets(RigTemplate template, JsonObject main, JsonObject tac) {
@@ -35,9 +44,11 @@ final class HitPoseFactory {
         private HitRig rig;
     }
 
-    private static final Map<String, PoseAssets> ASSETS = new HashMap<>();
-    private static final Map<Player, CacheEntry> RIG_CACHE = new WeakHashMap<>();
-    private static final Map<Player, ModelEntry> MODEL_CACHE = new WeakHashMap<>();
+    private static final Map<String, PoseAssets> ASSETS = new ConcurrentHashMap<>();
+    private static final Map<Player, CacheEntry> RIG_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Player, ModelEntry> MODEL_CACHE =
+            Collections.synchronizedMap(new WeakHashMap<>());
     private static volatile GunAnimationProvider gunProvider;
 
     private record ModelEntry(long tick, String modelId) {
@@ -92,8 +103,8 @@ final class HitPoseFactory {
     }
 
     @Nullable
-    private static String gunFor(Player player, ProjectilePlayerHitQuery.SupportedPose pose,
-                                 boolean moving, boolean sprinting) {
+    private static GunPose gunFor(Player player, ProjectilePlayerHitQuery.SupportedPose pose,
+                                  boolean moving, boolean sprinting) {
         GunAnimationProvider provider = gunProvider;
         if (provider == null) {
             return null;
@@ -112,10 +123,14 @@ final class HitPoseFactory {
         float headYaw = -Mth.clamp(Mth.wrapDegrees(player.getYHeadRot() - player.yBodyRot), -85f, 85f);
         Vec3 velocity = new Vec3(player.getX() - player.xOld, player.getY() - player.yOld,
                 player.getZ() - player.zOld);
+        boolean sneaking = player.onGround() && player.getPose() == Pose.CROUCHING;
+        double animationTime = PlayerHitPoseClock.elapsedSeconds(player, pose, moving, sprinting);
+        GunPose gun = gunFor(player, pose, moving, sprinting);
         return new HitPoseSample(player.level().getGameTime(), player.position(), velocity,
                 player.yBodyRot, headYaw, -player.getXRot(), pose, modelFor(player),
-                gunFor(player, pose, moving, sprinting), player.walkAnimation.position(), moving,
-                sprinting, player.isShiftKeyDown());
+                gun == null ? null : gun.animationName(), animationTime, moving,
+                sprinting, sneaking, gun == null ? null : gun.overlayAnimation(),
+                gun == null ? 0.0 : gun.overlayTime(), player.getBoundingBox());
     }
 
     @Nullable
@@ -165,15 +180,16 @@ final class HitPoseFactory {
         AnimationPoseSampler main = new AnimationPoseSampler(assets.main());
         main.head(sample.headYaw(), sample.pitch(), sample.sneaking());
         String base = switch (sample.pose()) {
-            case PRONE -> "climbing";
+            case PRONE -> sample.moving() ? "climb" : "climbing";
+            case CROUCHING -> sample.moving() ? "sneak" : "sneaking";
             case STANDING -> sample.moving() ? (sample.sprinting() ? "run" : "walk") : "idle";
             case UNSUPPORTED -> null;
         };
         if (base == null || !main.has(base)) {
             return null;
         }
-        main.apply(builder, base, sample.moving() && sample.pose() != ProjectilePlayerHitQuery.SupportedPose.PRONE
-                ? time(assets.main(), base, sample.walkPhase()) : 0.0, null);
+        main.apply(builder, base, sample.moving()
+                ? time(assets.main(), base, sample.animationTime(), false) : 0.0, null);
         if (!main.unsupported().isEmpty()) {
             return null;
         }
@@ -184,12 +200,37 @@ final class HitPoseFactory {
             if (!gun.has(sample.gunAnimation())) {
                 return null;
             }
-            double time = sample.moving() ? time(assets.tac(), sample.gunAnimation(), sample.walkPhase()) : 0.0;
-            gun.apply(builder, sample.gunAnimation(), time, null);
+            double time = sample.moving() ? sample.animationTime() : 0.0;
+            gun.apply(builder, sample.gunAnimation(),
+                    time(assets.tac(), sample.gunAnimation(), time, false), null);
             if (!gun.unsupported().isEmpty()) {
                 return null;
             }
         }
+        if (sample.gunOverlayAnimation() != null) {
+            AnimationPoseSampler overlay = new AnimationPoseSampler(assets.tac());
+            overlay.head(sample.headYaw(), sample.pitch(), sample.sneaking());
+            if (!overlay.has(sample.gunOverlayAnimation())) {
+                return null;
+            }
+            overlay.apply(builder, sample.gunOverlayAnimation(),
+                    time(assets.tac(), sample.gunOverlayAnimation(),
+                            sample.gunOverlayTime(), true), null);
+            if (!overlay.unsupported().isEmpty()) {
+                return null;
+            }
+        }
+        // 客户端 CustomHumanoidEntity.codeAnimation 在所有动画频道之后，把实体数据里的
+        // headPitch / netHeadYaw 再加到 Head 骨骼的渲染空间旋转上。服务端此前只把这两个值
+        // 喂给 Molang，没有做这一步，导致所有不使用 kinetic.head_yaw 的头部转向丢失。
+        // rotationOf 返回模型 JSON 符号；rotX/rotY 在渲染空间取负，所以这里减去增量。
+        int head = builder.template().indexOf("Head");
+        if (head < 0) {
+            return null;
+        }
+        double[] headRotation = builder.rotationOf(head);
+        builder.rotate(head, headRotation[0] - sample.pitch(),
+                headRotation[1] - sample.headYaw(), headRotation[2]);
         HitRig rig = builder.rebuild();
         return rig.isBuilt() ? rig : null;
     }
@@ -198,7 +239,10 @@ final class HitPoseFactory {
         long hash = sample.pose().ordinal();
         hash = 31 * hash + sample.modelId().hashCode();
         hash = 31 * hash + (sample.gunAnimation() == null ? 0 : sample.gunAnimation().hashCode());
-        hash = 31 * hash + Double.doubleToLongBits(sample.walkPhase());
+        hash = 31 * hash + Double.doubleToLongBits(sample.animationTime());
+        hash = 31 * hash + (sample.gunOverlayAnimation() == null ? 0
+                : sample.gunOverlayAnimation().hashCode());
+        hash = 31 * hash + Double.doubleToLongBits(sample.gunOverlayTime());
         hash = 31 * hash + Float.floatToIntBits(sample.headYaw());
         hash = 31 * hash + Float.floatToIntBits(sample.pitch());
         hash = 31 * hash + (sample.moving() ? 1 : 0);
@@ -207,7 +251,7 @@ final class HitPoseFactory {
         return hash;
     }
 
-    private static double time(JsonObject animations, String name, double phase) {
+    private static double time(JsonObject animations, String name, double phase, boolean clamp) {
         var all = animations.getAsJsonObject("animations");
         if (all == null || !all.has(name)) {
             return 0.0;
@@ -216,6 +260,9 @@ final class HitPoseFactory {
         double length = node.has("animation_length") ? node.get("animation_length").getAsDouble() : 1.0;
         if (!(length > 0.0) || !Double.isFinite(length)) {
             return 0.0;
+        }
+        if (clamp) {
+            return Math.max(0.0, Math.min(phase, length));
         }
         double value = phase % length;
         return value < 0.0 ? value + length : value;
@@ -227,20 +274,18 @@ final class HitPoseFactory {
             return null;
         }
         String key = modelId + (outerLayer ? "|outer" : "|inner");
-        PoseAssets cached = ASSETS.get(key);
-        if (cached != null) {
-            return cached;
-        }
-        String root = "/assets/kinetic/builtin/" + modelId + "/";
-        var bones = BuiltinRig.bones(root + "models/main.json");
-        if (bones == null) {
-            return null;
-        }
-        RigTemplate template = PerBoneBoxes.bakePerCube(modelId, bones, 1.0, 1.0, outerLayer);
-        JsonObject main = BaseShapes.readAnimationsFromClasspath(root + "animations/main.animation.json");
-        JsonObject tac = BaseShapes.readAnimationsFromClasspath(root + "animations/tac.animation.json");
-        PoseAssets created = new PoseAssets(template, main, tac);
-        ASSETS.put(key, created);
-        return created;
+        return ASSETS.computeIfAbsent(key, ignored -> {
+            String root = "/assets/kinetic/builtin/" + modelId + "/";
+            var bones = BuiltinRig.bones(root + "models/main.json");
+            if (bones == null) {
+                return null;
+            }
+            RigTemplate template = PerBoneBoxes.bakePerCube(modelId, bones, 1.0, 1.0, outerLayer);
+            JsonObject main = BaseShapes.readAnimationsFromClasspath(
+                    root + "animations/main.animation.json");
+            JsonObject tac = BaseShapes.readAnimationsFromClasspath(
+                    root + "animations/tac.animation.json");
+            return new PoseAssets(template, main, tac);
+        });
     }
 }
