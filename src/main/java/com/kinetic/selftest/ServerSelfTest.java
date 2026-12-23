@@ -273,12 +273,158 @@ public final class ServerSelfTest {
                     Math.abs(laterMove.animationTime() - 0.5) < 1e-9);
             failed += check("动画时钟：停下换回 idle 后时间归零",
                     stopped.animationTime() == 0.0);
+            failed += elytraLadderChecks(level, shooter, player);
 
         } catch (Throwable t) {
             log("边缘缝隙检查异常：" + t);
             failed++;
         }
         return failed;
+    }
+
+    /**
+     * 鞘翅飞行与爬梯的真实模型形状检查。
+     * 两条模型射线都特意落在原版实体 AABB 之外：若退回 AABB 会落空，只有模型击查命中。
+     * 梯子朝向覆盖只改渲染朝向，bodyYaw 必须保持原值供 GD 侧倾等前置矩阵使用。
+     */
+    private static int elytraLadderChecks(net.minecraft.server.level.ServerLevel level,
+                                          net.minecraft.world.entity.projectile.Arrow shooter,
+                                          net.minecraft.world.entity.player.Player player) {
+        int failed = 0;
+        var feet = new net.minecraft.core.BlockPos(0, 100, 0);
+        try {
+            player.setPos(0.5, 100.0, 0.5);
+            player.setYBodyRot(0.0F);
+            player.setYRot(0.0F);
+            player.setYHeadRot(0.0F);
+            player.setXRot(0.0F);
+            player.walkAnimation.setSpeed(0.0F);
+            player.setSprinting(false);
+            player.setOnGround(false);
+            player.setDeltaMovement(0.0, -0.2, 0.0);
+            player.setPose(net.minecraft.world.entity.Pose.FALL_FLYING);
+            setFallFlying(player, true);
+            player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST,
+                    new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.ELYTRA));
+            player.refreshDimensions();
+            player.tickCount = 300;
+
+            var elytra = com.kinetic.hitbox.PlayerPoseHistory.live(player);
+            log("鞘翅样本 pose=" + elytra.pose() + " bbHeight=" + player.getBbHeight()
+                    + " renderYaw=" + elytra.renderYaw() + " time=" + elytra.animationTime()
+                    + " state=" + elytra.elytra());
+            failed += check("鞘翅飞行被识别为 ELYTRA",
+                    elytra.pose() == com.kinetic.hitbox.ProjectilePlayerHitQuery.SupportedPose.ELYTRA);
+            failed += check("鞘翅样本带有服务端重建的翼角/弹簧变量",
+                    elytra.elytra() != null
+                            && Math.abs(elytra.elytra().rotZDegrees() + 15.0) < 0.1);
+
+            var elytraFrom = new net.minecraft.world.phys.Vec3(0.1, 100.61, -2.0);
+            var elytraTo = new net.minecraft.world.phys.Vec3(0.1, 100.61, 3.0);
+            var elytraBox = new AABB(elytraFrom, elytraTo).inflate(1.0);
+            var elytraHit = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                    level, shooter, elytraFrom, elytraTo, elytraBox, e -> true, 0.0F);
+            boolean elytraVanilla = player.getBoundingBox().clip(elytraFrom, elytraTo).isPresent();
+            log("鞘翅模型射线 hit=" + (elytraHit == null ? "null" : elytraHit.getEntity() == player)
+                    + " vanilla=" + elytraVanilla + " fromLocalX=" + (0.5 - elytraFrom.x));
+            failed += check("鞘翅模型在 vanilla AABB 外命中玩家",
+                    !elytraVanilla && elytraHit != null && elytraHit.getEntity() == player);
+
+            setFallFlying(player, false);
+            player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST,
+                    net.minecraft.world.item.ItemStack.EMPTY);
+            player.setPose(net.minecraft.world.entity.Pose.STANDING);
+            player.refreshDimensions();
+            player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+
+            var ladder = net.minecraft.world.level.block.Blocks.LADDER.defaultBlockState()
+                    .setValue(net.minecraft.world.level.block.LadderBlock.FACING,
+                            net.minecraft.core.Direction.NORTH);
+            level.setBlockAndUpdate(feet, ladder);
+            clearFeetBlockCache(player);
+            player.setPos(0.5, 100.0, 0.5);
+            player.setYBodyRot(0.0F);
+            player.setYRot(0.0F);
+            player.setYHeadRot(0.0F);
+            player.setXRot(0.0F);
+            player.setOnGround(false);
+            player.yOld = 99.9;
+            player.yo = 99.9;
+            player.tickCount = 400;
+            boolean climbable = player.onClimbable();
+            var ladderSample = com.kinetic.hitbox.PlayerPoseHistory.live(player);
+            log("爬梯样本 climbable=" + climbable + " pose=" + ladderSample.pose()
+                    + " bodyYaw=" + ladderSample.bodyYaw() + " renderYaw=" + ladderSample.renderYaw()
+                    + " time=" + ladderSample.animationTime());
+            failed += check("梯子上的玩家 onClimbable 且判定为 LADDER",
+                    climbable && ladderSample.pose()
+                            == com.kinetic.hitbox.ProjectilePlayerHitQuery.SupportedPose.LADDER);
+            failed += check("朝北梯子使朝向覆盖为 0（与身体朝向一致）",
+                    ladderSample.bodyYaw() == 0.0F && ladderSample.renderYaw() == 0.0F);
+            failed += check("爬梯动画时钟在起步时为 0",
+                    ladderSample.animationTime() == 0.0);
+
+            var ladderFrom = new net.minecraft.world.phys.Vec3(0.1, 101.01, -2.0);
+            var ladderTo = new net.minecraft.world.phys.Vec3(0.1, 101.01, 3.0);
+            var ladderBox = new AABB(ladderFrom, ladderTo).inflate(1.0);
+            var ladderHit = net.minecraft.world.entity.projectile.ProjectileUtil.getEntityHitResult(
+                    level, shooter, ladderFrom, ladderTo, ladderBox, e -> true, 0.0F);
+            boolean ladderVanilla = player.getBoundingBox().clip(ladderFrom, ladderTo).isPresent();
+            log("爬梯模型射线 hit=" + (ladderHit == null ? "null" : ladderHit.getEntity() == player)
+                    + " vanilla=" + ladderVanilla + " localX=" + (0.5 - ladderFrom.x));
+            failed += check("爬梯模型在 vanilla AABB 外命中玩家",
+                    !ladderVanilla && ladderHit != null && ladderHit.getEntity() == player);
+
+            level.setBlockAndUpdate(feet, ladder.setValue(
+                    net.minecraft.world.level.block.LadderBlock.FACING,
+                    net.minecraft.core.Direction.EAST));
+            var turned = com.kinetic.hitbox.PlayerPoseHistory.live(player);
+            failed += check("梯子转向东时 bodyYaw 不变、renderYaw 覆盖为 90°",
+                    turned.bodyYaw() == 0.0F && turned.renderYaw() == 90.0F);
+        } catch (Throwable t) {
+            log("鞘翅/爬梯检查异常：" + t);
+            failed++;
+        } finally {
+            level.setBlockAndUpdate(feet,
+                    net.minecraft.world.level.block.Blocks.AIR.defaultBlockState());
+            clearFeetBlockCache(player);
+            setFallFlying(player, false);
+            player.setItemSlot(net.minecraft.world.entity.EquipmentSlot.CHEST,
+                    net.minecraft.world.item.ItemStack.EMPTY);
+            player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            player.setPose(net.minecraft.world.entity.Pose.STANDING);
+            player.setOnGround(true);
+            player.setPos(0.5, 100.0, 0.5);
+            player.setYBodyRot(0.0F);
+            player.setYRot(0.0F);
+            player.setYHeadRot(0.0F);
+            player.setXRot(0.0F);
+            player.setOldPosAndRot();
+            player.refreshDimensions();
+        }
+        return failed;
+    }
+
+    /** Entity 缓存了脚下方块状态；自检不跑实体 tick，改方块后必须清掉缓存才能看到梯子。 */
+    private static void clearFeetBlockCache(net.minecraft.world.entity.player.Player player) {
+        try {
+            var field = net.minecraft.world.entity.Entity.class.getDeclaredField("feetBlockState");
+            field.setAccessible(true);
+            field.set(player, null);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("cannot clear feetBlockState cache", e);
+        }
+    }
+
+    private static void setFallFlying(net.minecraft.world.entity.player.Player player, boolean value) {
+        try {
+            var method = net.minecraft.world.entity.Entity.class.getDeclaredMethod(
+                    "setSharedFlag", int.class, boolean.class);
+            method.setAccessible(true);
+            method.invoke(player, 7, value);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("cannot set fall-flying flag", e);
+        }
     }
 
     /**

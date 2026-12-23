@@ -20,7 +20,9 @@ public final class ProjectilePlayerHitQuery {
         UNSUPPORTED,
         STANDING,
         CROUCHING,
-        PRONE
+        PRONE,
+        ELYTRA,
+        LADDER
     }
 
     /** 可随调用直接丢弃的形状求值失败；调用方应回退到本条投射物自己的原版 AABB 路径。 */
@@ -46,8 +48,31 @@ public final class ProjectilePlayerHitQuery {
     }
 
     /**
-     * Replaces the entity narrow phase while retaining the caller's candidate query and filter.
-     * Unsupported player poses and non-player entities keep the vanilla AABB narrow phase.
+     * 模型形状可以越出实体 AABB（鞘翅的 Root 平移与第二阶弹簧最远约 1 格），而调用方的
+     * 候选盒通常只按原版 AABB 膨胀 1 格。粗筛再加这一点余量；只有真正的玩家模型命中
+     * 才会进入结果，非玩家与不支持姿态仍严格限制在原搜索盒内。
+     */
+    public static final double MODEL_SEARCH_MARGIN = 0.75D;
+
+    public static AABB expandSearchForModel(AABB box) {
+        return box.inflate(MODEL_SEARCH_MARGIN);
+    }
+
+    /**
+     * 扩展粗筛后的候选过滤：原本在搜索盒内的候选、GD656Peek 探头玩家，以及有内置模型
+     * 命中形状的玩家保留；其余候选必须回到原搜索盒，避免改变调用方的候选范围。
+     */
+    public static boolean preserveSearchCandidate(Entity candidate, AABB originalSearchBox) {
+        if (Gd656PeekCompat.preserveCandidate(candidate, originalSearchBox)) {
+            return true;
+        }
+        return candidate instanceof Player player && supportedPose(player) != SupportedPose.UNSUPPORTED;
+    }
+
+    /**
+     * Replaces the entity narrow phase while retaining the caller's filter. The coarse candidate
+     * box is widened by {@link #MODEL_SEARCH_MARGIN} for supported player models; non-players and
+     * unsupported poses are still limited to the original box and keep the vanilla AABB narrow phase.
      */
     public static EntityHitResult findEntityHitResult(Level level, Entity shooter,
                                                        Vec3 start, Vec3 end, AABB box,
@@ -60,15 +85,14 @@ public final class ProjectilePlayerHitQuery {
         Entity bestEntity = null;
         Vec3 bestHit = null;
         double bestDistance = Double.MAX_VALUE;
-        // GD656Peek 的整体侧倾会把上半身移出原版 AABB；只扩大候选粗筛，
-        // 命中位置仍由模型形状或原版膨胀 AABB 的窄相决定。扩大后必须把非探头候选过滤回
+        // 模型形状（GD 侧倾、鞘翅、爬梯）会越出原版 AABB；只扩大候选粗筛，
+        // 命中位置仍由模型形状或原版膨胀 AABB 的窄相决定。扩大后必须把不支持的候选过滤回
         // 原搜索盒，避免顺带改变调用方原本会考虑的其他实体。
         AABB originalSearchBox = box;
-        AABB candidateSearchBox = Gd656PeekCompat.expandSearch(box);
-        boolean expanded = candidateSearchBox != originalSearchBox;
+        AABB candidateSearchBox = expandSearchForModel(Gd656PeekCompat.expandSearch(box));
 
         for (Entity candidate : level.getEntities(shooter, candidateSearchBox, filter)) {
-            if (expanded && !Gd656PeekCompat.preserveCandidate(candidate, originalSearchBox)) {
+            if (!preserveSearchCandidate(candidate, originalSearchBox)) {
                 continue;
             }
             if (probe) {
@@ -145,19 +169,40 @@ public final class ProjectilePlayerHitQuery {
 
     /** 只按服务端状态分类姿态，不读取模型能力；供每 tick 动画时钟使用。 */
     static SupportedPose classifyPose(Player player) {
-        // 这些服务端状态会在客户端抢占主频道（死亡、载具、冲刺游泳、鞘翅、激流三叉戟、
-        // 爬梯、创造飞行等），当前没有对应的精确动画求值，宁可回退 AABB 也不能套错形状。
+        // 客户端主频道在校验姿态前先让死亡、载具、自动旋转三叉戟、睡眠和真实游泳接管。
+        // 这些动画没有对应模型求值，宁可回退 AABB 也不能套错形状。
         if (player.isDeadOrDying() || player.isSpectator() || player.isPassenger()
-                || player.isAutoSpinAttack() || player.isFallFlying() || player.isSwimming()
-                || player.getAbilities().flying || player.onClimbable()) {
+                || player.isAutoSpinAttack() || player.isSwimming()
+                || player.getPose() == Pose.SLEEPING) {
             return SupportedPose.UNSUPPORTED;
         }
+        // 与客户端 AnimationRegister 同处 HIGHEST 的顺序一致：swim > climb > climbing > ladder_*。
+        // 先拿到 onClimbable，因为它是后续 ladder_* 的共同前提；同时它会刷新 lastClimbablePos。
+        boolean climbable = player.onClimbable();
         if (player.getPose() == Pose.SWIMMING) {
             // 手写/兼容姿态里没有 isSwimming 的 SWIMMING 才是匍匐；ParCool 滑铲速度远高于爬行，
             // 同一姿势却会在客户端走跑酷控制器。当前速度或最近 40 tick 曾高速都保守回退，
             // 覆盖客户端 SlideLock 在滑铲停下后的尾部。
-            return isFastGroundMovement(player) || PlayerHitPoseClock.recentFastSwimming(player)
-                    ? SupportedPose.UNSUPPORTED : SupportedPose.PRONE;
+            if (!isFastGroundMovement(player) && !PlayerHitPoseClock.recentFastSwimming(player)) {
+                return SupportedPose.PRONE;
+            }
+            // 爬行谓词因高速/滑铲被压掉后，客户端继续轮到同为 HIGHEST 的 ladder_*，
+            // 所以不能直接回退，必须继续检查 onClimbable。
+        }
+        if (climbable) {
+            // ladder_up/stillness/down 均在 HIGHEST，优先于创造飞行与鞘翅。
+            return SupportedPose.LADDER;
+        }
+        if (player.getAbilities().flying) {
+            // 客户端 fly 在 HIGH 先于 elytra_fly 注册；两者同时成立时 fly 赢。
+            return SupportedPose.UNSUPPORTED;
+        }
+        if (player.getPose() == Pose.FALL_FLYING && player.isFallFlying()) {
+            return SupportedPose.ELYTRA;
+        }
+        if (player.getPose() == Pose.FALL_FLYING || player.isFallFlying()
+                || player.getPose() == Pose.SWIMMING) {
+            return SupportedPose.UNSUPPORTED;
         }
         if (player.getPose() == Pose.CROUCHING) {
             return matchesCrouching(player) ? SupportedPose.CROUCHING : SupportedPose.UNSUPPORTED;
@@ -203,7 +248,7 @@ public final class ProjectilePlayerHitQuery {
             throw new ShapeUnavailableException();
         }
         Gd656PeekCompat.Lean lean = Gd656PeekCompat.activeLean(player);
-        return raycastWithRig(animated, pose, sample.bodyYaw(), sample.position(),
+        return raycastWithRig(animated, pose, sample.bodyYaw(), sample.renderYaw(), sample.position(),
                 start, end, inflate, recordProbe, false, lean, guard);
     }
 
@@ -226,7 +271,7 @@ public final class ProjectilePlayerHitQuery {
         if (animated == null) {
             return null;
         }
-        return raycastWithRig(animated, sample.pose(), sample.bodyYaw(), origin,
+        return raycastWithRig(animated, sample.pose(), sample.bodyYaw(), sample.renderYaw(), origin,
                 start, end, inflate, recordProbe, false, Gd656PeekCompat.activeLean(player), guard);
     }
 
@@ -250,6 +295,19 @@ public final class ProjectilePlayerHitQuery {
                                          boolean recordProbe, boolean legacyProneTransform,
                                          @Nullable Gd656PeekCompat.Lean lean,
                                          @Nullable AABB guard) {
+        return raycastWithRig(hitRig, pose, bodyYaw, bodyYaw, origin, start, end, inflate,
+                recordProbe, legacyProneTransform, lean, guard);
+    }
+
+    /**
+     * @param bodyYaw   实体身体朝向；GD656Peek 侧倾矩阵绕它旋转，必须保持原始值
+     * @param renderYaw 客户端 setupRotations 最终采用的模型朝向；爬梯时由梯子 FACING 覆盖
+     */
+    static HitRig raycastWithRig(HitRig hitRig, SupportedPose pose, float bodyYaw, float renderYaw,
+                                         Vec3 origin, Vec3 start, Vec3 end, double inflate,
+                                         boolean recordProbe, boolean legacyProneTransform,
+                                         @Nullable Gd656PeekCompat.Lean lean,
+                                         @Nullable AABB guard) {
         if (guard != null && guard.contains(start)) {
             // 原版 AABB.clip 对起点在盒内的线段返回空（只接受从外部进入的 0<t<=1）。
             // 形状求交没有这个语义，必须先在同一个世界空间订阅盒上补齐守卫。
@@ -260,7 +318,7 @@ public final class ProjectilePlayerHitQuery {
         double[] endLocal = scratch.end;
         double[] offset = scratch.offset;
         Vec3 adjustedOrigin = shapeOrigin(origin, pose, bodyYaw, lean, offset);
-        double yaw = Math.toRadians(180.0 - bodyYaw);
+        double yaw = Math.toRadians(180.0 - renderYaw);
         double cos = Math.cos(yaw);
         double sin = Math.sin(yaw);
         toLocalWithPeek(start.x - adjustedOrigin.x, start.y - adjustedOrigin.y,
@@ -358,7 +416,7 @@ public final class ProjectilePlayerHitQuery {
     }
 
     /**
-     * 姿态不受支持（骑乘、真实游泳、鞘翅、空中、未知模型等）时仍沿用原版膨胀 AABB；若 GD656Peek
+     * 姿态不受支持（骑乘、真实游泳、空中、睡眠、未知模型等）时仍沿用原版膨胀 AABB；若 GD656Peek
      * 正在探头，则把射线先逆变换到未侧倾的局部空间再裁剪同一个 AABB。返回的命中点
      * 仍投影回原始世界线段，候选距离与调用方逻辑不因旋转而改变。
      */

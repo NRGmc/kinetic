@@ -41,8 +41,9 @@ public class ProjectileUtilMixin {
                     + "Lnet/minecraft/world/phys/EntityHitResult;";
 
     /**
-     * GD656Peek 侧倾后上半身会越出原版 AABB。候选查询用有界扩大盒，再把非探头候选收回到
-     * 原搜索盒；只有正在探头的玩家可以获得额外候选机会，原版候选顺序和非玩家范围不变。
+     * GD656Peek 侧倾与内置模型（鞘翅/爬梯等）会越出原版 AABB。候选查询用有界扩大盒，
+     * 再把不支持的候选收回到原搜索盒；只有正在探头或有受支持模型形状的玩家获得额外
+     * 候选机会，原版候选顺序和非玩家范围不变。
      */
     @WrapOperation(method = TARGET_METHOD,
             at = @At(value = "INVOKE",
@@ -55,14 +56,12 @@ public class ProjectileUtilMixin {
         if (HitShapeToggle.disabled) {
             return original.call(level, shooter, searchBox, filter);
         }
-        AABB expanded = Gd656PeekCompat.expandSearch(searchBox);
-        if (expanded == searchBox) {
-            return original.call(level, shooter, searchBox, filter);
-        }
+        AABB expanded = ProjectilePlayerHitQuery.expandSearchForModel(
+                Gd656PeekCompat.expandSearch(searchBox));
         List<Entity> found = original.call(level, shooter, expanded, filter);
         int firstDropped = -1;
         for (int i = 0; i < found.size(); i++) {
-            if (!Gd656PeekCompat.preserveCandidate(found.get(i), searchBox)) {
+            if (!ProjectilePlayerHitQuery.preserveSearchCandidate(found.get(i), searchBox)) {
                 firstDropped = i;
                 break;
             }
@@ -74,7 +73,7 @@ public class ProjectileUtilMixin {
         kept.addAll(found.subList(0, firstDropped));
         for (int i = firstDropped; i < found.size(); i++) {
             Entity candidate = found.get(i);
-            if (Gd656PeekCompat.preserveCandidate(candidate, searchBox)) {
+            if (ProjectilePlayerHitQuery.preserveSearchCandidate(candidate, searchBox)) {
                 kept.add(candidate);
             }
         }

@@ -18,8 +18,9 @@ import java.util.WeakHashMap;
  * 跑/走/爬的固定时长动画与实际画面会逐步错相。这里在各服务端玩家 tick 的末尾记录当前
  * 主频道状态键，换键时重置起始 tick，查询时按 {@code (tickCount - start) / 20} 取秒数。
  *
- * <p>只读服务端可验证的玩家状态，不读取客户端骨骼/动画时间。它不复制 2 tick 的过渡混合；
- * 状态切换瞬间仍是近似，但不再使用与动画时长无关的步幅相位。
+ * <p>状态键包含姿态、移动/疾跑以及爬梯上下/静止；鞘翅固定使用循环键。只读服务端可验证的
+ * 玩家状态，不读取客户端骨骼/动画时间。它不复制 2 tick 的过渡混合；状态切换瞬间仍是近似，
+ * 但不再使用与动画时长无关的步幅相位。
  */
 @Mod.EventBusSubscriber(modid = Kinetic.MOD_ID)
 public final class PlayerHitPoseClock {
@@ -46,6 +47,7 @@ public final class PlayerHitPoseClock {
             return;
         }
         Player player = event.player;
+        PlayerElytraPoseTracker.tick(player);
         if (player.isRemoved() || player.isDeadOrDying()) {
             CLOCKS.remove(player);
             RECENT_FAST_SWIM.remove(player);
@@ -65,7 +67,8 @@ public final class PlayerHitPoseClock {
         ProjectilePlayerHitQuery.SupportedPose pose = ProjectilePlayerHitQuery.classifyPose(player);
         boolean moving = Math.abs(player.walkAnimation.speed()) > 0.05F;
         boolean sprinting = player.isSprinting();
-        String key = key(pose, moving, sprinting);
+        String key = key(pose, moving, sprinting,
+                pose == ProjectilePlayerHitQuery.SupportedPose.LADDER ? ladderDirection(player) : 0);
         Entry previous = CLOCKS.get(player);
         if (previous == null || !previous.key().equals(key)) {
             CLOCKS.put(player, new Entry(key, player.tickCount));
@@ -88,8 +91,8 @@ public final class PlayerHitPoseClock {
 
     /** 当前主频道动画已播放的秒数；状态键变化时返回 0，并以此 tick 为新起点。 */
     static double elapsedSeconds(Player player, ProjectilePlayerHitQuery.SupportedPose pose,
-                                 boolean moving, boolean sprinting) {
-        String key = key(pose, moving, sprinting);
+                                 boolean moving, boolean sprinting, int ladderDirection) {
+        String key = key(pose, moving, sprinting, ladderDirection);
         Entry current = CLOCKS.get(player);
         if (current == null || !current.key().equals(key)) {
             CLOCKS.put(player, new Entry(key, player.tickCount));
@@ -100,13 +103,30 @@ public final class PlayerHitPoseClock {
     }
 
     private static String key(ProjectilePlayerHitQuery.SupportedPose pose,
-                              boolean moving, boolean sprinting) {
+                              boolean moving, boolean sprinting, int ladderDirection) {
         String base = switch (pose) {
             case PRONE -> moving ? "climb" : "climbing";
             case CROUCHING -> moving ? "sneak" : "sneaking";
             case STANDING -> moving ? (sprinting ? "run" : "walk") : "idle";
+            case ELYTRA -> "elytra_fly";
+            case LADDER -> ladderBase(ladderDirection);
             case UNSUPPORTED -> "unsupported";
         };
         return pose.ordinal() + ":" + base;
+    }
+
+    /** 与客户端 {@code 20 * (position().y - yo)} 相同的判定，保留 float 截断语义。 */
+    static int ladderDirection(Player player) {
+        return ladderDirection(player.position().y - player.yo);
+    }
+
+    /** TaCZ 历史样本只需要方向；其 velocity 已是相邻位置的 y 差。 */
+    static int ladderDirection(double verticalDelta) {
+        float speed = 20.0F * (float) verticalDelta;
+        return speed > 0.0F ? 1 : speed < 0.0F ? -1 : 0;
+    }
+
+    private static String ladderBase(int direction) {
+        return direction > 0 ? "ladder_up" : direction < 0 ? "ladder_down" : "ladder_stillness";
     }
 }

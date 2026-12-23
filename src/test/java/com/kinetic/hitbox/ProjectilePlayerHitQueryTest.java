@@ -82,6 +82,24 @@ class ProjectilePlayerHitQueryTest {
         assertEquals(expected[2], crouching.z, 1e-12);
     }
 
+    @Test
+    void renderYawRotatesShapeWithoutChangingBodyYawLeanReference() {
+        HitRig rig = HitPoseFactory.build(sample(ProjectilePlayerHitQuery.SupportedPose.STANDING,
+                null, 0.0, 0.0f, 0.0f, false));
+        assertNotNull(rig);
+        // 沿世界 X 穿过距身体中心 0.2 的厚度缝隙：renderYaw=0 时落在模型厚度外。
+        Vec3 from = new Vec3(-2.0, 1.0, 0.2);
+        Vec3 to = new Vec3(2.0, 1.0, 0.2);
+        assertNull(ProjectilePlayerHitQuery.raycastWithRig(rig,
+                        ProjectilePlayerHitQuery.SupportedPose.STANDING, 0.0f, 0.0f, Vec3.ZERO,
+                        from, to, 0.0, false, false, null, null),
+                "身体与渲染朝向都为 0 时，这条射线应落在模型厚度外");
+        assertNotNull(ProjectilePlayerHitQuery.raycastWithRig(rig,
+                        ProjectilePlayerHitQuery.SupportedPose.STANDING, 0.0f, 90.0f, Vec3.ZERO,
+                        from, to, 0.0, false, false, null, null),
+                "爬梯朝向覆盖只改模型朝向；同一射线转到模型厚度方向后应命中");
+    }
+
     private static HitPoseSample sample(ProjectilePlayerHitQuery.SupportedPose pose, String gun,
                                         double phase, float headYaw, float pitch, boolean moving) {
         return new HitPoseSample(20, Vec3.ZERO, Vec3.ZERO, 0.0f, headYaw, pitch, pose,

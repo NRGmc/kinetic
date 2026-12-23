@@ -302,6 +302,68 @@ class HitPoseFactoryTest {
                 ProjectilePlayerHitQuery.SupportedPose.STANDING, "tac:hold:rifle", 0, 0, 0, false)));
     }
 
+    @Test
+    void elytraBuildsBothLayersAndTracksWingSpringAndHeadState() {
+        for (String model : new String[]{STEVE, "misc/1_alex"}) {
+            for (boolean outer : new boolean[]{false, true}) {
+                HitPoseSample base = elytraSample(model, 0.0, 0, -45.0f,
+                        -90.0, 0.0, 45.0);
+                HitRig neutral = HitPoseFactory.build(base, outer);
+                HitRig wing = HitPoseFactory.build(elytraSample(model, 0.0, 0, -45.0f,
+                        -15.0, 0.0, 45.0), outer);
+                HitRig yawed = HitPoseFactory.build(elytraSample(model, 0.0, 70, -45.0f,
+                        -90.0, 60.0, 45.0), outer);
+                HitRig pitched = HitPoseFactory.build(elytraSample(model, 0.0, 0, 45.0f,
+                        -90.0, 0.0, -45.0), outer);
+                HitRig later = HitPoseFactory.build(elytraSample(model, 0.1667, 0, -45.0f,
+                        -90.0, 0.0, 45.0), outer);
+                assertNotNull(neutral, model + " outer=" + outer + " elytra_fly must be evaluable");
+                assertNotNull(wing);
+                assertNotNull(yawed);
+                assertNotNull(pitched);
+                assertNotNull(later);
+                assertTrue(neutral.boxCount() > 30, "per-cube elytra coverage must remain");
+                assertTrue(maxBoxDelta(neutral, wing) > 0.05,
+                        "elytra_rot_z must drive both arm orientations");
+                assertTrue(maxBoxDelta(neutral, yawed) > 0.5,
+                        "second_order('鞘翅yaw') must move AllBody, not fall through to zero");
+                assertTrue(maxBoxDelta(neutral, pitched) > 0.05,
+                        "second_order('鞘翅pitch') must drive MAllBody");
+                double loopDelta = maxBoxDelta(neutral, later);
+                assertTrue(loopDelta > 0.001,
+                        "elytra_fly is a looping animation and must advance without walk speed: " + loopDelta);
+            }
+        }
+    }
+
+    @Test
+    void ladderBuildsAllThreeDirectionsForBothSkinsAndLayers() {
+        for (String model : new String[]{STEVE, "misc/1_alex"}) {
+            for (boolean outer : new boolean[]{false, true}) {
+                HitRig up = HitPoseFactory.build(ladderSample(model, 0.10, 0.25), outer);
+                HitRig still = HitPoseFactory.build(ladderSample(model, 0.0, 0.25), outer);
+                HitRig down = HitPoseFactory.build(ladderSample(model, -0.10, 0.25), outer);
+                HitRig upLater = HitPoseFactory.build(ladderSample(model, 0.10, 0.75), outer);
+                assertNotNull(up, model + " ladder_up outer=" + outer);
+                assertNotNull(still, model + " ladder_stillness outer=" + outer);
+                assertNotNull(down, model + " ladder_down outer=" + outer);
+                assertNotNull(upLater);
+                assertTrue(up.boxCount() > 30, "ladder must retain per-cube coverage");
+                assertTrue(maxBoxDelta(up, still) > 0.1,
+                        "vertical speed sign must select ladder_up/stillness/down");
+                assertTrue(maxBoxDelta(up, down) > 0.1);
+                assertTrue(maxBoxDelta(up, upLater) > 0.05,
+                        "ladder loop must advance without walk speed; old moving gate froze it at 0");
+            }
+        }
+    }
+
+    @Test
+    void elytraWithoutServerStateFailsClosed() {
+        assertNull(HitPoseFactory.build(sample(STEVE,
+                ProjectilePlayerHitQuery.SupportedPose.ELYTRA, null, 0.25, 0, 0, true)));
+    }
+
     private static HitPoseSample sample(String model, ProjectilePlayerHitQuery.SupportedPose pose,
                                         String gun, double phase, float headYaw, float pitch,
                                         boolean moving) {
@@ -310,9 +372,24 @@ class HitPoseFactoryTest {
     }
 
     private static HitPoseSample oneShotSample(String animation, double time) {
-        return new HitPoseSample(20, Vec3.ZERO, Vec3.ZERO, 0, 0, 0,
+        return new HitPoseSample(20, Vec3.ZERO, Vec3.ZERO, 0, 0, 0, 0,
                 ProjectilePlayerHitQuery.SupportedPose.STANDING, STEVE, null,
-                0.0, false, false, false, animation, time, null);
+                0.0, false, false, false, animation, time, null, null);
+    }
+
+    private static HitPoseSample elytraSample(String model, double phase, float headYaw,
+                                              float pitch, double rotZ, double yawSpring,
+                                              double pitchSpring) {
+        return new HitPoseSample(20, Vec3.ZERO, Vec3.ZERO, 0, 0, headYaw, pitch,
+                ProjectilePlayerHitQuery.SupportedPose.ELYTRA, model, null, phase,
+                true, false, false, null, 0.0, null,
+                new HitPoseSample.ElytraPose(rotZ, yawSpring, pitchSpring));
+    }
+
+    private static HitPoseSample ladderSample(String model, double verticalVelocity, double phase) {
+        return new HitPoseSample(20, Vec3.ZERO, new Vec3(0.0, verticalVelocity, 0.0),
+                0, 0, 0, 0, ProjectilePlayerHitQuery.SupportedPose.LADDER, model, null,
+                phase, false, false, false, null, 0.0, null, null);
     }
 
     private static java.util.Set<String> boxNames(HitRig rig) {

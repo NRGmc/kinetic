@@ -12,6 +12,8 @@ import java.util.Map;
  *
  * <p>支持：数值、四则运算、括号、{@code kinetic.bone_rot('X').a}、{@code kinetic.prone_roll}、
  * {@code kinetic.head_yaw}/{@code head_pitch} 与对应 query.head_*（由服务端旋转求值）、
+ * {@code kinetic.elytra_rot_z} 与精确的 {@code kinetic.second_order('鞘翅yaw'/'鞘翅pitch', ...)}
+ * （由服务端重建的鞘翅状态求值）、
  * 比较、布尔非、三元表达式、{@code math.pow}/{@code math.min}/{@code math.max}/{@code math.abs}
  * （其它函数遇到会按未知函数报错）。
  */
@@ -28,16 +30,25 @@ final class PoseExpression {
     private final double headYaw;
     private final double headPitch;
     private final boolean sneaking;
+    private final double elytraRotZDegrees;
+    private final double elytraYawSpringDegrees;
+    private final double elytraPitchSpringDegrees;
+    private final boolean elytraStateKnown;
     private int at;
 
     PoseExpression(String text, BoneLookup bones, double progress, double headYaw, double headPitch,
-                   boolean sneaking) {
+                   boolean sneaking, double elytraRotZDegrees, double elytraYawSpringDegrees,
+                   double elytraPitchSpringDegrees, boolean elytraStateKnown) {
         this.text = text;
         this.bones = bones;
         this.progress = progress;
         this.headYaw = headYaw;
         this.headPitch = headPitch;
         this.sneaking = sneaking;
+        this.elytraRotZDegrees = elytraRotZDegrees;
+        this.elytraYawSpringDegrees = elytraYawSpringDegrees;
+        this.elytraPitchSpringDegrees = elytraPitchSpringDegrees;
+        this.elytraStateKnown = elytraStateKnown;
     }
 
     /** 求值；任何不认识的写法都抛 {@link IllegalArgumentException}。 */
@@ -206,10 +217,50 @@ final class PoseExpression {
                     default -> throw new IllegalArgumentException("axis " + axis);
                 };
             }
+            if (member.equals("second_order")) {
+                if (!eat('(') || !eat('\'')) {
+                    throw new IllegalArgumentException("second_order('key' expected");
+                }
+                int begin = at;
+                while (at < text.length() && text.charAt(at) != '\'') {
+                    at++;
+                }
+                String key = text.substring(begin, at);
+                if (!eat('\'') || !eat(',')) {
+                    throw new IllegalArgumentException("second_order key must be quoted");
+                }
+                if (!elytraStateKnown) {
+                    throw new IllegalArgumentException("elytra spring state unavailable");
+                }
+                // 输入表达式仍必须能求值；未知语法不能被静默当成"已有弹簧值"而吞掉。
+                sum();
+                int args = 1;
+                while (eat(',')) {
+                    sum();
+                    args++;
+                }
+                if (!eat(')')) {
+                    throw new IllegalArgumentException("missing ) in second_order");
+                }
+                if (args != 4) {
+                    throw new IllegalArgumentException("second_order expects 5 arguments");
+                }
+                return switch (key) {
+                    case "鞘翅yaw" -> elytraYawSpringDegrees;
+                    case "鞘翅pitch" -> elytraPitchSpringDegrees;
+                    default -> throw new IllegalArgumentException("second_order(" + key + ")");
+                };
+            }
             return switch (member) {
                 case "prone_roll" -> progress;
                 case "head_yaw" -> headYaw;
                 case "head_pitch" -> headPitch;
+                case "elytra_rot_z" -> {
+                    if (!elytraStateKnown) {
+                        throw new IllegalArgumentException("elytra rotation state unavailable");
+                    }
+                    yield elytraRotZDegrees;
+                }
                 default -> throw new IllegalArgumentException("kinetic." + member);
             };
         }

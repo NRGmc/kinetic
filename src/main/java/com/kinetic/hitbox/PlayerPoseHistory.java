@@ -33,10 +33,10 @@ public final class PlayerPoseHistory {
                 : player.position().subtract(previous.getFirst().position());
         HitPoseSample live = HitPoseFactory.live(player);
         HitPoseSample sample = new HitPoseSample(live.tick(), live.position(), velocity,
-                live.bodyYaw(), live.headYaw(), live.pitch(), live.pose(), live.modelId(),
+                live.bodyYaw(), live.renderYaw(), live.headYaw(), live.pitch(), live.pose(), live.modelId(),
                 live.gunAnimation(), live.animationTime(), live.moving(), live.sprinting(),
                 live.sneaking(), live.gunOverlayAnimation(), live.gunOverlayTime(),
-                live.boundingBox());
+                live.boundingBox(), live.elytra());
         LinkedList<HitPoseSample> samples = previous;
         if (samples == null) {
             samples = new LinkedList<>();

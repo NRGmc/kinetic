@@ -15,10 +15,11 @@ import java.util.regex.Pattern;
  * <p>为什么需要它：蹲伏、骑乘这类动作是循环动画，没有"静止帧"可取。要得到一副覆盖整个循环的
  * 基形，必须按相位采样再取包络。采样只在烘焙期发生，产物是一组固定的盒；运行期不碰动画数据。
  *
- * <p>刻意不实现完整 Molang：命中判定必须能在服务端确定复现，凡是依赖客户端状态的表达式
- * 本来就不该进入命中形状。这里只支持数值常量、关键帧表（取最近时间点）、
- * {@code kinetic.bone_rot('X').a}、以及 {@code base*(1-p) + c*p} 这种两项混合式。
- * 其它表达式按 0 处理并记入 {@link #unsupported()}，由调用方决定整组回退。
+ * <p>刻意不实现完整 Molang：命中判定必须能在服务端确定复现。除数值常量、关键帧与
+ * {@code kinetic.bone_rot}/{@code kinetic.head_*}/prone 混合式外，仅对 {@code elytra_fly}
+ * 额外接受由 {@link PlayerElytraPoseTracker} 按服务端状态重建的 {@code kinetic.elytra_rot_z}
+ * 与精确的 {@code kinetic.second_order('鞘翅yaw'/'鞘翅pitch', ...)}。其它表达式按 0 处理并
+ * 记入 {@link #unsupported()}，由调用方决定整组回退。
  */
 final class AnimationPoseSampler {
 
@@ -39,6 +40,10 @@ final class AnimationPoseSampler {
     private double headYaw;
     private double headPitch;
     private boolean sneaking;
+    private double elytraRotZDegrees;
+    private double elytraYawSpringDegrees;
+    private double elytraPitchSpringDegrees;
+    private boolean elytraStateKnown;
 
     AnimationPoseSampler(JsonObject animationFile) {
         this.animations = animationFile;
@@ -53,6 +58,14 @@ final class AnimationPoseSampler {
         this.headYaw = yaw;
         this.headPitch = pitch;
         this.sneaking = isSneaking;
+    }
+
+    /** 运行期由 {@link PlayerElytraPoseTracker} 给出的鞘翅渲染变量（角度制）。 */
+    void elytra(HitPoseSample.ElytraPose pose) {
+        this.elytraRotZDegrees = pose.rotZDegrees();
+        this.elytraYawSpringDegrees = pose.yawSpringDegrees();
+        this.elytraPitchSpringDegrees = pose.pitchSpringDegrees();
+        this.elytraStateKnown = true;
     }
 
     boolean has(String animation) {
@@ -205,8 +218,10 @@ final class AnimationPoseSampler {
         }
         AnimationPoseSampler source = upstream == null ? this : upstream;
         try {
-            double value = new PoseExpression(text, source::pose, progress, headYaw, headPitch, sneaking)
-                    .evaluate();
+            double value = new PoseExpression(text, source::pose, progress,
+                    headYaw, headPitch, sneaking,
+                    elytraRotZDegrees, elytraYawSpringDegrees,
+                    elytraPitchSpringDegrees, elytraStateKnown).evaluate();
             if (!Double.isFinite(value)) {
                 // `1/0`、`0/0` 语法合法但结果是 Inf/NaN：必须当作"求不出来"，
                 // 否则它会一路流进盒尺寸，最后在 RigBox 的校验里抛异常而不是回退。

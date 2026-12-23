@@ -5,15 +5,20 @@ import com.kinetic.capability.ModelInfoCapabilityProvider;
 import com.kinetic.capability.ModelSelectionService;
 import com.kinetic.model.catalog.builtin.BuiltinModelIndex;
 import com.kinetic.model.service.ServerModelService;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.util.Mth;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.level.block.HorizontalDirectionalBlock;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -124,13 +129,36 @@ final class HitPoseFactory {
         Vec3 velocity = new Vec3(player.getX() - player.xOld, player.getY() - player.yOld,
                 player.getZ() - player.zOld);
         boolean sneaking = player.onGround() && player.getPose() == Pose.CROUCHING;
-        double animationTime = PlayerHitPoseClock.elapsedSeconds(player, pose, moving, sprinting);
+        double animationTime = PlayerHitPoseClock.elapsedSeconds(player, pose, moving, sprinting,
+                PlayerHitPoseClock.ladderDirection(player));
+        float renderYaw = renderYaw(player, player.yBodyRot);
         GunPose gun = gunFor(player, pose, moving, sprinting);
+        HitPoseSample.ElytraPose elytra = pose == ProjectilePlayerHitQuery.SupportedPose.ELYTRA
+                ? PlayerElytraPoseTracker.sample(player) : null;
         return new HitPoseSample(player.level().getGameTime(), player.position(), velocity,
-                player.yBodyRot, headYaw, -player.getXRot(), pose, modelFor(player),
+                player.yBodyRot, renderYaw, headYaw, -player.getXRot(), pose, modelFor(player),
                 gun == null ? null : gun.animationName(), animationTime, moving,
                 sprinting, sneaking, gun == null ? null : gun.overlayAnimation(),
-                gun == null ? 0.0 : gun.overlayTime(), player.getBoundingBox());
+                gun == null ? 0.0 : gun.overlayTime(), player.getBoundingBox(), elytra);
+    }
+
+    /**
+     * 复刻 {@code GeoReplacedEntityRenderer.setupRotations}：爬梯时若脚下是可水平定向的
+     * 攀爬方块（梯子），模型朝向改为方块 FACING 的反方向；藤蔓等没有 FACING 的保持不变。
+     * 这个朝向只改变渲染器的世界朝向，不改变动画表达式的 bodyYaw/headYaw。
+     */
+    static float renderYaw(Player player, float bodyYaw) {
+        if (!player.onClimbable()) {
+            return bodyYaw;
+        }
+        Optional<BlockPos> climbable = player.getLastClimbablePos();
+        if (climbable.isEmpty()) {
+            return bodyYaw;
+        }
+        BlockState state = player.level().getBlockState(climbable.get());
+        Optional<Direction> facing = state.getOptionalValue(HorizontalDirectionalBlock.FACING);
+        return facing.map(direction -> (float) (direction.getOpposite().get2DDataValue() * 90))
+                .orElse(bodyYaw);
     }
 
     @Nullable
@@ -179,16 +207,27 @@ final class HitPoseFactory {
         builder.reset();
         AnimationPoseSampler main = new AnimationPoseSampler(assets.main());
         main.head(sample.headYaw(), sample.pitch(), sample.sneaking());
+        if (sample.pose() == ProjectilePlayerHitQuery.SupportedPose.ELYTRA) {
+            if (sample.elytra() == null) {
+                return null;
+            }
+            main.elytra(sample.elytra());
+        }
         String base = switch (sample.pose()) {
             case PRONE -> sample.moving() ? "climb" : "climbing";
             case CROUCHING -> sample.moving() ? "sneak" : "sneaking";
             case STANDING -> sample.moving() ? (sample.sprinting() ? "run" : "walk") : "idle";
+            case ELYTRA -> "elytra_fly";
+            case LADDER -> ladderAnimation(sample.velocity().y);
             case UNSUPPORTED -> null;
         };
         if (base == null || !main.has(base)) {
             return null;
         }
-        main.apply(builder, base, sample.moving()
+        boolean timeDriven = sample.moving()
+                || sample.pose() == ProjectilePlayerHitQuery.SupportedPose.ELYTRA
+                || sample.pose() == ProjectilePlayerHitQuery.SupportedPose.LADDER;
+        main.apply(builder, base, timeDriven
                 ? time(assets.main(), base, sample.animationTime(), false) : 0.0, null);
         if (!main.unsupported().isEmpty()) {
             return null;
@@ -238,6 +277,8 @@ final class HitPoseFactory {
     private static long signature(HitPoseSample sample) {
         long hash = sample.pose().ordinal();
         hash = 31 * hash + sample.modelId().hashCode();
+        hash = 31 * hash + Float.floatToIntBits(sample.bodyYaw());
+        hash = 31 * hash + Float.floatToIntBits(sample.renderYaw());
         hash = 31 * hash + (sample.gunAnimation() == null ? 0 : sample.gunAnimation().hashCode());
         hash = 31 * hash + Double.doubleToLongBits(sample.animationTime());
         hash = 31 * hash + (sample.gunOverlayAnimation() == null ? 0
@@ -248,7 +289,21 @@ final class HitPoseFactory {
         hash = 31 * hash + (sample.moving() ? 1 : 0);
         hash = 31 * hash + (sample.sprinting() ? 1 : 0);
         hash = 31 * hash + (sample.sneaking() ? 1 : 0);
+        hash = 31 * hash + PlayerHitPoseClock.ladderDirection(sample.velocity().y);
+        if (sample.elytra() != null) {
+            hash = 31 * hash + Double.doubleToLongBits(sample.elytra().rotZDegrees());
+            hash = 31 * hash + Double.doubleToLongBits(sample.elytra().yawSpringDegrees());
+            hash = 31 * hash + Double.doubleToLongBits(sample.elytra().pitchSpringDegrees());
+        }
         return hash;
+    }
+
+    private static String ladderAnimation(double verticalVelocity) {
+        return switch (PlayerHitPoseClock.ladderDirection(verticalVelocity)) {
+            case 1 -> "ladder_up";
+            case -1 -> "ladder_down";
+            default -> "ladder_stillness";
+        };
     }
 
     private static double time(JsonObject animations, String name, double phase, boolean clamp) {
