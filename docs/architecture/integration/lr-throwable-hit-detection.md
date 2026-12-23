@@ -4,7 +4,7 @@
 
 当前适配针对 LesRaisins Tactical `0.4.4`、Minecraft `1.20.1` Forge。该版本的 `ThrowableItemEntity.getHitResult` 会先做方块裁剪，再调用自己的静态 `getEntityHitResult(Level, Entity, Vec3, Vec3, AABB, Predicate)`。`GrenadeEntity`、`SmokeGrenadeEntity`、`StickyGrenadeEntity`、`StunGrenadeEntity` 和 `EffectCloudGrenadeEntity` 继承这一基类查询。
 
-`LrThrowableItemEntityMixin` 在静态实体查询入口接管窄相，并复用[共享玩家形状查询](projectile-hit-detection.md)。原调用方给定的候选 `box` 和 `filter` 保持不变。LR 原版查询对各候选实体的 AABB 使用 `inflate(0.3)`，适配将同一膨胀量应用于玩家的逐盒形状。玩家形状沿用共享皮肤层配置 `PlayerHitboxOuterSkin`（默认内层；开启后在内层基础上并入外层叠加层，作为尺寸扩展而不是只认外层命中）。非玩家候选仍按 LR 的膨胀 AABB 求交。支持姿态、头部后处理、动画时间与渲染偏移来自共享 `HitPoseFactory`（本轮加入蹲伏、卧姿移动和 `+0.01`/蹲伏 `-0.125` 原点）；形状求交前先检查射线起点是否在 LR 自己的 `inflate(0.3)` AABB 内，起点在盒内按原版 `clip` 语义判空。动画/资源不可用时该玩家候选回退自己的原版膨胀 AABB，不再套静态 `2_steve` 形状。
+`LrThrowableItemEntityMixin` 在静态实体查询入口接管窄相，并复用[共享玩家形状查询](projectile-hit-detection.md)。调用方的 `filter` 保持不变；候选粗筛以原 `box` 为基准统一加 `0.75` 格模型余量，盒外只放行有受支持模型形状的玩家，非玩家和不支持姿态仍收回原搜索盒。LR 原版查询对各候选实体的 AABB 使用 `inflate(0.3)`，适配将同一膨胀量应用于玩家的逐盒形状。玩家形状沿用共享皮肤层配置 `PlayerHitboxOuterSkin`（默认内层；开启后在内层基础上并入外层叠加层，作为尺寸扩展而不是只认外层命中）。非玩家候选仍按 LR 的膨胀 AABB 求交。支持姿态、头部后处理、动画时间与渲染偏移来自共享 `HitPoseFactory`（含站姿、蹲姿、卧姿、鞘翅、爬梯，`+0.01`/蹲伏 `-0.125` 原点及爬梯 `FACING` 渲染朝向）；形状求交前先检查射线起点是否在 LR 自己的 `inflate(0.3)` AABB 内，起点在盒内按原版 `clip` 语义判空。动画/资源不可用时该玩家候选回退自己的原版膨胀 AABB，不再套静态 `2_steve` 形状。
 
 ## 回退与边界
 

@@ -2,6 +2,9 @@
 
 > `ProjectileUtil` 共用入口与 LR `0.4.4` 自有投掷物入口的玩家命中形状已在当前分支实现，机制和运行自检见[ProjectileUtil 架构](../architecture/integration/projectile-hit-detection.md)、[LR 架构](../architecture/integration/lr-throwable-hit-detection.md)及[新 agent 交接入口](../HANDOVER.md)。本文继续记录 TaCZ 自有命中 API 的历史样本、移动补偿和真实伤害验证缺口；当前调用链见[TaCZ 命中架构](../architecture/integration/tacz-hit-detection.md)。授权范围分别见[通用投射物决策](../product-decisions/decisions/visual-gameplay-boundary.md#bcprojectile-player-model-hitbox)、[LR 决策](../product-decisions/decisions/visual-gameplay-boundary.md#bclr-throwable-player-model-hitbox)和[TaCZ 决策](../product-decisions/decisions/visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox)。
 
+> 当前实现更新（2026-12-23）：通用玩家命中形状已把鞘翅 `elytra_fly`（含服务端重建翼角/二阶弹簧）与爬梯 `ladder_*`（含梯子 `FACING` 覆盖渲染朝向）作为受支持姿态；本文下方“飞行、鞘翅 = 站立基形”的四基形分类表是早期实验方案，不代表当前回退。
+
+
 ## 目标与范围
 
 玩家保留一条血量。头部与身体分开判定，手臂随 Steve、Alex 各自的粗细计入身体，手持武器和其他附着物排除。姿态由四副基形（站立、蹲伏、匍匐、骑乘）加俯仰、侧滚两个参数覆盖；游泳、攀爬、滑铲、翻滚这些本质上只是整体旋转的动作不需要额外基形。**方案 A 已确认，侧面按身体轮廓，无额外几何补偿。** 服务器碰撞箱和移动沿用宿主逻辑。

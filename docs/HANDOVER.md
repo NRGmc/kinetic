@@ -57,7 +57,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | Java | JDK 17，Gradle toolchain 固定 17 |
 | Gradle | wrapper 8.12；`org.gradle.daemon=false` |
 | 主 JAR | `build/libs/kinetic-3.0-dev-forge+mc1.20.1.jar` |
-| 主 JAR 基线校验 | 17,988,513 字节；SHA-256 `5db36ca5be17f2855fa733f3d15daf92079aebc0ba2d6ee0b842e5e8d218056c`（2026-12-23 受击箱修复轮验证构建） |
+| 主 JAR 基线校验 | 18,001,073 字节；SHA-256 `35c89d67ba3b333200af1209d096369df928c208ea73bfb23016f7161a04d1e1`（2026-12-23 鞘翅/爬梯受击箱轮验证构建） |
 | 当前 native | 仓库仅跟踪预编译 `kinetic.dll` 和 `libkinetic.so`，没有 C++ 源文件 |
 | 独立附属模组 | `tacz-kinetic-addon/`，单独构建，不等于主模组能力 |
 | 休眠代码 | `todo/gun-lod/` 不在 source set，不编译、不打包 |
@@ -125,15 +125,15 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 ## 3. 当前证据基线：可以说什么，不可以说什么
 
-最近一次已记录验证（`exp/player-ragdoll`，基于 `4fec9f1` 的受击箱修复工作树）：
+最近一次已记录验证（`exp/player-ragdoll`，受击箱修复后的鞘翅/爬梯轮工作树）：
 
 | 验证 | 结果 | 能证明什么 |
 |---|---:|---|
-| 全量普通单元测试 | 1082 tests / 0 failures / 0 errors / 12 skipped | 已执行的 Java/fixture 分支；跳过项不是通过项 |
+| 全量普通单元测试 | 1089 tests / 0 failures / 0 errors / 12 skipped | 已执行的 Java/fixture 分支；跳过项不是通过项 |
 | `ragdollPhysicsTest` | 36 / 0 | 专用物理与离线视觉 fixture，不等于多人/GPU 验收 |
 | `processorTest` | 11 / 0 | 注解处理器相关测试 |
-| 无外部联动服务端自检 | `TOTAL=86 FAIL=0` | 基础专用服务器路径 |
-| TaCZ 自检 | `TOTAL=423 FAIL=0` | Mixin、直接 EntityUtil、FakePlayer、姿态/形状、玩家前/非玩家后等已写断言 |
+| 无外部联动服务端自检 | `TOTAL=94 FAIL=0` | 基础专用服务器路径，含鞘翅/爬梯形状 |
+| TaCZ 自检 | `TOTAL=431 FAIL=0` | Mixin、直接 EntityUtil、FakePlayer、姿态/形状、鞘翅/爬梯、玩家前/非玩家后等已写断言 |
 | TaCZ + 临时 GD656Peek | **本次未复跑**（历史 405） | 需在当前基线重跑确认 |
 | LR 投掷物 | **本次未复跑** | 需 LR 专用测试环境重跑确认 |
 | 构建 | 成功 | 当前 Java 资源和预编译 native 可打包 |
@@ -290,12 +290,12 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 | ID | 类型 | 问题或边界 |
 |---|---|---|
-| H-01 | [边界] | 动画受击形状支持内置 Steve/Alex 的站姿（onGround）、蹲姿和卧姿（非游泳且当前及最近 40 tick 未高速移动）；空中、爬梯、骑乘、真实游泳、鞘翅、激流/创造飞行、睡眠与其他姿态仍回退宿主 AABB。 |
+| H-01 | [边界] | 动画受击形状支持内置 Steve/Alex 的站姿（onGround）、蹲姿、卧姿（非游泳且当前及最近 40 tick 未高速移动）、鞘翅（`Pose.FALL_FLYING` 且 `isFallFlying`）和爬梯（`onClimbable`，按客户端主频道顺序）；空中、骑乘、真实游泳、激流/创造飞行、睡眠与其他姿态仍回退宿主 AABB。鞘翅翼角/弹簧是按服务端 tick 的近似重建，爬梯渲染朝向用梯子 `FACING` 覆盖而保留 `bodyYaw`；客户端 FPS 与过渡相位不保证一致。 |
 | H-02 | [已修复] | 通用资源失败不再回退旧静态 `2_steve`；`raycastPlayer` 抛出形状不可用，调用方对该候选/整条路径回退自己的原版膨胀 AABB。`ProneTransform` 只保留在诊断与旧测试入口。 |
 | H-03 | [边界] | TaCZ 历史候选余量为 `2 + min(16, 0.8×ping)`，候选超过 96 整发回退；单/多目标过滤已按 TaCZ 字节码区分，历史样本校验改用样本世界 AABB 六边界并与容量冻结一致。 |
 | H-04 | [边界] | 玩家 headshot 由模型 `HitPart.HEAD` 决定，不复刻 TaCZ 玩家头部配置；非玩家已改用 `HeadShotAABBConfigRead` 配置盒（无配置才眼高 ±0.25）并验证。 |
 | H-05 | [已修复] | TaCZ 主枪械频道与开火/换弹/近战一次性频道分别求值并叠加；开火用 `base+shoot` 时间戳，换弹/近战用绝对时间戳，PLAY_ONCE 夹帧。非 TaCZ 枪械仍不由 `TaczGunPoseProvider` 处理。 |
-| H-06 | [风险] | TaCZ 的真实客户端开枪、命中回调、伤害结算、逐枪视觉、第三方枪包、实机高延迟和 GD 高延迟角度历史未验收；服务器动画时钟未复制客户端过渡混合与网络延迟。 |
+| H-06 | [风险] | TaCZ 的真实客户端开枪、命中回调、伤害结算、逐枪视觉、第三方枪包、实机高延迟和 GD 高延迟角度历史未验收；服务器动画时钟未复制客户端过渡混合与网络延迟，鞘翅翼角/二阶弹簧还假定 60 FPS 的一阶滤波与固定 50ms 步长，客户端逐帧过渡不能精确还原。 |
 | H-07 | [边界] | LR 适配只承诺 0.4.4 的指定静态入口及子类；本轮未重跑 LR 自检，真实投掷、伤害、弹跳和爆炸未验收，其他版本/API 不自动支持。 |
 | H-08 | [缺口] | 其他绕开 ProjectileUtil 的模组命中 API 必须逐项适配；不存在任意模组投射物的通用保证。 |
 | H-09 | [已修复/边界] | 通用查询状态、形状 scratch 与缓存容器已线程隔离/同步；同一玩家同一侧的 `HitPoseFactory` builder/rig 仍按游戏线程串行复用，异步读取仍不支持。 |
@@ -345,7 +345,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | T-04 | [工程风险] | 多个兼容层使用 `require=0`、反射、静默异常回退。它们可避免启动崩溃，也会把版本失配隐藏成“功能没生效”；修改时必须检查实际 Mixin applied/调用证据，而不是只看构建成功。 |
 | T-05 | [工程风险] | 可变静态缓存、weak map、scratch 数组、线程本地缓冲和跨层 view 很多；不能因为单测顺序执行就假定线程与生命周期安全，也不能一概判定都有泄漏。 |
 | T-06 | [工程风险] | 文档、注释和历史 fixture 曾多轮滞后。修复时必须同步当前状态文档，但不要为了“文档一致”篡改产品契约或历史证据。 |
-| T-07 | [验证边界] | `TOTAL=423 FAIL=0` 的同次日志仍可能有故意断连接夹具的 NPE 警告、专服尝试加载客户端 `AudioStream` 的 ERROR、缺可选模组 tag 引用的 ERROR，以及跳过 GD/LR 的记录。自检通过不等于日志干净；每条需单独解释或立项。持久 `run/server` 世界还曾有 GD 后卸载的 MISSING/数据包警告，不能代替 fresh-server smoke。 |
+| T-07 | [验证边界] | `TOTAL=431 FAIL=0` 的同次日志仍可能有故意断连接夹具的 NPE 警告、专服尝试加载客户端 `AudioStream` 的 ERROR、缺可选模组 tag 引用的 ERROR，以及跳过 GD/LR 的记录。自检通过不等于日志干净；每条需单独解释或立项。持久 `run/server` 世界还曾有 GD 后卸载的 MISSING/数据包警告，不能代替 fresh-server smoke。 |
 | T-08 | [CI 边界] | 当前 `exp/player-ragdoll` 不在 verify workflow 的 push 分支列表；addon workflow 有独立路径/手触条件。当前分支另有 `client-smoke.yml`：push 只列 `test/prone-anim-rework`，虽声明 `workflow_dispatch`，但 `origin/main` 不含该文件，不能承诺 GitHub 当前一定可手动 dispatch。它可在确认启用条件后复用为 Xvfb 客户端启动 smoke，只证明窗口/OpenAL/无启动崩溃，不证明画面、性能或玩法；当前基线没有其通过记录。 |
 
 ---
@@ -505,7 +505,7 @@ LR 自检还需 `KINETIC_LR_TEST_MAVEN` 指向包含 `test.local:lrtactical:0.4.
 - 已按用户裁决移除越界近战门控，恢复原版近战（D-02）；
 - 已修 D-21/A-20、D-03、D-04、D-05、D-07、D-13、D-14、D-15、D-16～D-20，并为有界纯逻辑补了定向/变异可红测试；
 - D-01：按用户裁决关闭为产品范围边界（只保留内置 `2_steve`/`1_alex`，不开放自定义/legacy 导入，不重建 native）；
-- 本机重跑（受击箱修复轮）：全量 `1082/0/0/12`、`ragdollPhysicsTest` 36/0、`processorTest` 11/0、无 TaCZ 自检 `TOTAL=86 FAIL=0`、TaCZ 自检 `TOTAL=423 FAIL=0`、`build -x test` 成功（JAR 17,988,513 字节，SHA-256 `5db36ca5be17f2855fa733f3d15daf92079aebc0ba2d6ee0b842e5e8d218056c`）；GD/LR/独立 addon 未在本轮重跑。
+- 鞘翅与爬梯真实受击箱（2026-12-23，`exp/player-ragdoll`，接续受击箱修复）：① 支持姿态新增 `ELYTRA` 与 `LADDER`；分类顺序按客户端主频道同档位实现（死亡/睡眠/游泳/激流优先拒绝，慢速 `SWIMMING` 爬行先于爬梯，爬梯先于创造飞行与鞘翅，鞘翅需 `Pose.FALL_FLYING && isFallFlying`）。② `ladder_up/stillness/down` 按客户端 `20 × (y − yo)` 的 float 符号选，新增梯子 `FACING` 反方向 `renderYaw` 覆盖；动画表达式/头部与 GD 侧倾仍用 `bodyYaw`，`HitPoseSample`、射线变换和 TaCZ 历史样本分离 `renderYaw`。③ `elytra_fly` 新增服务端 `PlayerElytraPoseTracker`：按服务端速度/蹲伏/头身朝向重建 `kinetic.elytra_rot_z` 与 `second_order('鞘翅yaw'/'鞘翅pitch', ...)`，一阶每 tick 3 帧（60 FPS 假定）、二阶固定 50ms 步长，样本与历史保存；`PlayerHitPoseClock` 键加入爬梯三态与鞘翅并让它们不依赖 walk 速度推进。④ 通用/LR 候选粗筛统一加 `MODEL_SEARCH_MARGIN=0.75` 格并只放行受支持模型形状玩家，非玩家/不支持姿态收回原搜索盒；形状失败仍回退各自 AABB，不读取客户端骨骼。⑤ 回归：全量 `1089/0/0/12`、`ragdollPhysicsTest` 36/0、`processorTest` 11/0、无 TaCZ 专用服务器自检 `TOTAL=94 FAIL=0`、TaCZ 专用服务器自检 `TOTAL=431 FAIL=0`；新增鞘翅/爬梯模型在 vanilla AABB 外命中、梯子朝向覆盖、鞘翅翼角/弹簧/循环与爬梯三态/循环单元测试。`build -x test` 成功（JAR 18,001,073 字节，SHA-256 `35c89d67ba3b333200af1209d096369df928c208ea73bfb23016f7161a04d1e1`）；文档四项检查通过。未启动真实客户端/GPU/Windows/双端联机，GD/LR/独立 addon 未复跑；服务端鞘翅变量与动画时钟仍是近似。
 
 这些结果只说明对应离线/专用服务器断言通过。**下一步优先在真实客户端确认伤害、服务器一次性枪械覆盖与可见开火/换弹帧、动画时钟的过渡/延迟误差、多模组组合与实机 GPU；不要重复已修项。若要重新开放自定义模型、legacy 导入或模型分发，需要 human 重新裁决产品范围。**
 

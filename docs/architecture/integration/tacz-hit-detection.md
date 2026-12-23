@@ -20,7 +20,7 @@
 
 ### 玩家姿态历史
 
-`TaczHitboxHistoryMixin` 在 `HitboxHelper.onPlayerTick` 的 `TAIL`、即 TaCZ 更新完自己的三个历史队列后调用 `PlayerPoseHistory.capture`，并在第一次采集时按与 TaCZ `SAVE_TICK` 相同的公式冻结容量；之后运行期改配置不会让服务端样本队列与 TaCZ 的 static final 队列错位。`onPlayerLoggedOut` 同步清理，死亡状态也清空。每个样本是服务端可验证的 `HitPoseSample`：tick、位置、速度、身体朝向、头部相对朝向、俯仰、姿态、模型 ID、主枪械动画、主频道动画时间、移动/疾跑/潜行标志、一次性枪械覆盖动画与时间，以及该 tick 的普通世界 AABB。历史样本只由服务端玩家 tick 状态生成，不上传客户端骨骼或 hitbox；`PlayerPoseHistory` 的 map 使用弱引用键和同步包装，样本按键所在服务端线程写入。
+`TaczHitboxHistoryMixin` 在 `HitboxHelper.onPlayerTick` 的 `TAIL`、即 TaCZ 更新完自己的三个历史队列后调用 `PlayerPoseHistory.capture`，并在第一次采集时按与 TaCZ `SAVE_TICK` 相同的公式冻结容量；之后运行期改配置不会让服务端样本队列与 TaCZ 的 static final 队列错位。`onPlayerLoggedOut` 同步清理，死亡状态也清空。每个样本是服务端可验证的 `HitPoseSample`：tick、位置、速度、身体朝向、渲染朝向（爬梯时由梯子 `FACING` 覆盖）、头部相对朝向、俯仰、姿态、模型 ID、主枪械动画、主频道动画时间、移动/疾跑/潜行标志、一次性枪械覆盖动画与时间、该 tick 的普通世界 AABB，以及鞘翅样本的服务端重建翼角/二阶弹簧值。历史样本只由服务端玩家 tick 状态生成，不上传客户端骨骼或 hitbox；`PlayerPoseHistory` 的 map 使用弱引用键和同步包装，样本按键所在服务端线程写入。
 
 ### 命中重算
 
@@ -37,14 +37,15 @@
 
 `HitPoseFactory` 只对内置玩家模型 `misc/2_steve` 与 `misc/1_alex` 构建形状；模型 ID 来自玩家模型能力与服务器模型目录的 `ModelSelectionService.displayId` 结果，未知或非内置玩家模型在 `supportedPose` 中直接判为 `UNSUPPORTED`，退回 TaCZ 原 AABB，不套用中性 Steve。动画和几何从模组内置资源读取，不依赖客户端当前渲染帧：
 
-- **支持姿态**：站姿（`Pose.STANDING`、`onGround`、高度约 1.8）；蹲姿（`Pose.CROUCHING`、`onGround`、高度约 1.5）；卧姿（`Pose.SWIMMING`、非 `isSwimming`、非鞘翅、非乘客，且当前与最近 40 tick 都未检测到高速水平位移）。最后一条覆盖 ParCool 等滑铲在 `Pose.SWIMMING` 下的尾部，宁可投回 AABB 也不把滑铲误判成匍匐。空中/跳跃、爬梯、真实游泳、鞘翅、创造飞行、激流旋转、睡眠、死亡与其余姿态均判为不支持。
-- **基础动画**：站立静止 `idle`、行走 `walk`、疾跑 `run`；蹲伏静止 `sneaking`、移动 `sneak`；卧姿静止 `climbing`、移动 `climb`。卧姿几何已包含动画 Root 的放平变换，不再额外套用旧静态 `ProneTransform`。
-- **时间轴**：`PlayerHitPoseClock` 在每个服务端玩家 tick 末尾记录主频道状态键，键变化时重置起始 tick；求值时用 `(tickCount − start)/20` 秒。旧实现把 `walkAnimation.position()`（累计步幅）直接当作动画秒数，跑/走/爬的固定时长动画会与实际画面错相；该值只保留给旧测试。该时钟不复制客户端 2 tick 过渡混合与网络延迟，剩余误差记录在回退边界。
-- **枪械叠加**：`TaczGunPoseProvider` 先按客户端主枪械频道选 `tac:hold:` / `tac:aim:` / `tac:run:` / `tac:climbing:` / `tac:climb:`，再用 TaCZ 的服务端同步值选一次性覆盖频道：换弹 `tac:reload:`（优先）、近战 `tac:melee:`、开火按姿态/瞄准选 `tac:hold:fire:` / `tac:aim:fire:` / `tac:climbing:fire:`。主频道和覆盖频道分别求值并叠加，与客户端“hold 控制器 + fire 控制器”一致；主频道移动时复用主时钟，覆盖频道按自己的 TaCZ 时间戳推进。开火时间使用 `baseTimestamp + shootTimestamp`（TaCZ 的相对时间戳），换弹/近战使用 `reloadTimestamp`/`meleeTimestamp` 绝对毫秒；覆盖频道按 PLAY_ONCE 夹到末帧。该提供者只在 TaCZ 存在时由 TaCZ mixin 注册，公共命中层不依赖 TaCZ 类型。
+- **支持姿态**：站姿（`Pose.STANDING`、`onGround`、高度约 1.8）；蹲姿（`Pose.CROUCHING`、`onGround`、高度约 1.5）；卧姿（`Pose.SWIMMING`、非 `isSwimming`、非乘客，且当前与最近 40 tick 都未检测到高速水平位移）；鞘翅（`Pose.FALL_FLYING` 且 `isFallFlying`）；爬梯（`onClimbable`，但慢速爬行/攀爬、真实游泳、激流和睡眠等按客户端同档顺序优先）。宁可投回 AABB 也不把滑铲或优先级不匹配的姿态误判成匍匐/鞘翅/爬梯。空中/跳跃、真实游泳、创造飞行、激流旋转、睡眠、死亡与其余姿态均判为不支持。
+- **基础动画**：站立静止 `idle`、行走 `walk`、疾跑 `run`；蹲伏静止 `sneaking`、移动 `sneak`；卧姿静止 `climbing`、移动 `climb`；鞘翅循环 `elytra_fly`；爬梯按垂直速度选 `ladder_up`/`ladder_stillness`/`ladder_down`（垂直速度沿用客户端 `20 × (y − yo)` 的 float 符号）。卧姿几何已包含动画 Root 的放平变换，不再额外套用旧静态 `ProneTransform`。
+- **时间轴**：`PlayerHitPoseClock` 在每个服务端玩家 tick 末尾记录主频道状态键，键含卧姿移动、爬梯上/停/下与鞘翅，变化时重置起始 tick；求值时用 `(tickCount − start)/20` 秒。旧实现把 `walkAnimation.position()`（累计步幅）直接当作动画秒数，跑/走/爬的固定时长动画会与实际画面错相；该值只保留给旧测试。该时钟不复制客户端 2 tick 过渡混合与网络延迟。
+- **鞘翅变量与爬梯朝向**：`elytra_fly` 使用的 `kinetic.elytra_rot_z` 和 `second_order('鞘翅yaw'/'鞘翅pitch', ...)` 由 `PlayerElytraPoseTracker` 按服务端状态重建并随样本保存。它把客户端逐渲染帧的一阶翼角滤波等效为每 tick 3 帧（假定 60 FPS），二阶弹簧使用客户端 `frequency=1, coefficient=0.8, response=0` 的固定 50ms 步长；FPS、首帧弹簧初态与过渡相位不能精确复制。爬梯时渲染朝向由 `getLastClimbablePos` 方块 `FACING` 的反方向覆盖，动画变量与 GD 侧倾仍用 `bodyYaw`。
+- **枪械叠加**：`TaczGunPoseProvider` 先按客户端主枪械频道选 `tac:hold:` / `tac:aim:` / `tac:run:` / `tac:climbing:` / `tac:climb:`（鞘翅/爬梯没有对应 `tac:*` 主覆盖时仍按客户端 hold 控制器在模型之上叠持枪姿势），再用 TaCZ 的服务端同步值选一次性覆盖频道：换弹 `tac:reload:`（优先）、近战 `tac:melee:`、开火按姿态/瞄准选 `tac:hold:fire:` / `tac:aim:fire:` / `tac:climbing:fire:`。主频道和覆盖频道分别求值并叠加，与客户端“hold 控制器 + fire 控制器”一致；主频道移动时复用主时钟，覆盖频道按自己的 TaCZ 时间戳推进。开火时间使用 `baseTimestamp + shootTimestamp`（TaCZ 的相对时间戳），换弹/近战使用 `reloadTimestamp`/`meleeTimestamp` 绝对毫秒；覆盖频道按 PLAY_ONCE 夹到末帧。该提供者只在 TaCZ 存在时由 TaCZ mixin 注册，公共命中层不依赖 TaCZ 类型。
 - **枪型/覆盖名**：`pistol` 保留、`rpg` 保留，其余 `rifle`/`smg`/`shotgun`/`sniper`/`dmr`/`mg`/未知类型统一为 `rifle`；按具体枪 id 的覆盖动画（如 `tac:hold$tacz:minigun`）只在当前目标模型/当前层的 `tac.animation.json` 存在这个名字时采用。
 - **头部**：服务端 `yBodyRot` 作为身体朝向，`yHeadRot − yBodyRot` 夹到 ±85° 后作为 `kinetic.head_yaw`，`-xRot` 作为 `kinetic.head_pitch`；主模型和枪械叠加都使用同一头部输入。所有动画层结束后，再像客户端 `CustomHumanoidEntity.codeAnimation` 一样把 `headPitch`/`netHeadYaw` 增量加到 `Head` 的最终旋转，避免只有引用 `kinetic.head_yaw` 的动画才转头。
 - **可见原点与偏移**：所有形状在渲染 `translate(0, 0.01, 0)` 后求值；蹲姿另加 `-0.125` 世界 Y。GD656Peek 侧倾时蹲伏偏移在侧倾外，模型 `+0.01` 在侧倾内，顺序按实际矩阵实现。
-- **缓存**：`HitPoseFactory.rigFor` 按玩家、样本 tick 和包含姿态/模型/枪动画/动画时间/覆盖动画时间/头部输入的签名缓存几何；`PlayerPoseHistory` 每玩家最多保留与 TaCZ 相同数量的样本。每 tick 的样本采集中在 TaCZ 延迟修正开启且 TaCZ 自己的 `HitboxHelper` 更新时才发生，没有新增网络包。
+- **缓存**：`HitPoseFactory.rigFor` 按玩家、样本 tick 和包含姿态/模型/身体与渲染朝向/枪动画/动画时间/覆盖动画时间/头部输入/爬梯垂直方向/鞘翅重建值的签名缓存几何；`PlayerPoseHistory` 每玩家最多保留与 TaCZ 相同数量的样本。每 tick 的样本采集中在 TaCZ 延迟修正开启且 TaCZ 自己的 `HitboxHelper` 更新时才发生，没有新增网络包。
 
 ### GD656Peek 探头
 
@@ -53,19 +54,19 @@ GD656Peek `0.1.1` 自己也有 TaCZ 兼容 Mixin：在 `EntityUtil.getHitResult`
 ## 回退与限制
 
 - **仅服务端状态**：形状是服务端按内置资产和玩家状态求值的近似动画几何，不是客户端 GPU 骨骼回读；客户端上传的骨骼矩阵或 hitbox 从不作为权威输入。真实客户端中每个枪械数据包/动画的视觉对应关系尚未实机逐帧验收。
-- **支持范围**：玩家目标且模型为内置 `2_steve`/`1_alex`、姿态为站姿、蹲姿或（非游泳、当前及最近 40 tick 未高速移动的）卧姿。TaCZ 枪种按上述规则归一，未知枪种不会单独触发不可用；没有枪械索引时只按基础动画求值，按枪 id 的覆盖动画仅在资源存在时采用。开火/换弹/近战已有一次性覆盖频道，不再用 hold/aim/climbing 冒充。空中、爬梯、真实游泳、鞘翅、骑乘、睡眠、其他姿态、非内置模型、形状/资源/动画求值失败仍沿用 TaCZ 原 AABB；这些姿态没有 KINETIC 形状保证。
+- **支持范围**：玩家目标且模型为内置 `2_steve`/`1_alex`、姿态为站姿、蹲姿、（非游泳、当前及最近 40 tick 未高速移动的）卧姿、鞘翅或爬梯。TaCZ 枪种按上述规则归一，未知枪种不会单独触发不可用；没有枪械索引时只按基础动画求值，按枪 id 的覆盖动画仅在资源存在时采用。开火/换弹/近战已有一次性覆盖频道，不再用 hold/aim/climbing 冒充。空中、真实游泳、创造飞行、骑乘、睡眠、其他姿态、非内置模型、形状/资源/动画求值失败仍沿用 TaCZ 原 AABB；这些姿态没有 KINETIC 形状保证。
 - **皮肤层配置**：`serverconfig` 的 `PlayerHitboxOuterSkin`（默认 `false`）选择内层皮肤形状；设为 `true` 时在内层基础上并入 Hat、Jacket、袖子、裤腿和 `UpBody` 外套副本，作为尺寸扩展（内层盒始终保留，内层命中仍有效，不要求先命中外层）。两种层分别缓存并随配置切换重建，手部的 `inflate` 不视为外层叠加层。
 - **单目标非玩家后继**：若 TaCZ 单目标原命中是玩家且模型复核未命中，或被模型推远到原 AABB 之后，本层补查同一线段后方最近的非玩家；非玩家沿用 TaCZ 的固定 AABB 与当前 `HeadShotAABBConfigRead`/眼高 ±0.25 爆头规则。原样本不可用时优先保留原结果，除非另一名玩家的可用模型命中更近。
 - **候选余量**：为补回延迟期间移出 TaCZ 原粗筛的玩家，候选盒比 TaCZ 的 `inflate(1.0)` 多一个有界历史余量；非玩家目标仍使用 TaCZ 原 AABB，不因该余量获得模型形状。候选超过 `96` 个或余量超上限时保持保守回退。
 - **过滤器**：`AmmoConfig` 的伤害忽略和友伤配置按 TaCZ `EntityUtil` 当前字节码镜像；单目标跳过 `isPassengerOfSameVehicle(owner)`，多目标只跳过 `owner.getVehicle()` 本体并保留其他同载具乘客，分别由 `QueryMode.SINGLE` / `MULTI` 驱动。`TaczHitResolver` 的单/多目标回归已直接断言这两个谓词，载具行为不再统一。
 - **分区**：玩家 headshot 由模型命中区域的 `HitPart.HEAD` 决定，不复刻 TaCZ 玩家头部配置；非玩家目标沿用 TaCZ 的 `HeadShotAABBConfigRead` 配置盒（无配置才回退眼高 ±0.25），并在服务端自检中验证了自定义配置命中会改变 `EntityResult.isHeadshot()`。
-- **时间轴与网络**：`PlayerHitPoseClock` 使用服务端 `tickCount` 与状态切换，不复制客户端 GeckoLib 的 2 tick 过渡混合、客户端本地一帧提前量或网络延迟；开火/换弹/近战用 TaCZ 服务端时间戳，远端客户端显示该动作的起始时刻仍可能不同。必须在真实客户端逐帧画面中确认，当前只有离线与专用服务器几何断言。
+- **时间轴与网络**：`PlayerHitPoseClock` 使用服务端 `tickCount` 与状态切换，不复制客户端 GeckoLib 的 2 tick 过渡混合、客户端本地一帧提前量或网络延迟；开火/换弹/近战用 TaCZ 服务端时间戳，远端客户端显示该动作的起始时刻仍可能不同。鞘翅的翼角/弹簧还依赖客户端渲染帧率、首帧弹簧初态与独立渲染层更新时序；服务端只在 tick 上近似，不能承诺逐帧一致。必须在真实客户端逐帧画面中确认，当前只有离线与专用服务器几何断言。
 - **异常与并发**：任一候选的样本、资产、几何求值或 `EntityResult` 构造抛出异常时，整个相位丢弃并保留 TaCZ 原结果；不会提交半改列表。每查询状态、形状 scratch 和缓存容器已线程隔离/加锁，但同一玩家同一侧的 `HitPoseFactory` builder/rig 仍按游戏线程串行复用，异步读取不在支持范围。
 - **不改变**：玩家物理 AABB、移动/阻挡、TaCZ 方块命中、爆炸范围伤害、近战、弹道速度和伤害数值。KINETIC 不改变 TaCZ 的候选谓词之外的过滤结果；候选补充仅限玩家模型形状。
 
 ## 自检与证据
 
-`KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1` 的 Forge 专用服务器自检（TaCZ `1.2.0-hotfix`）当前为 `TOTAL=423 FAIL=0`。其中 TaCZ 段包括：
+`KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1` 的 Forge 专用服务器自检（TaCZ `1.2.0-hotfix`）当前为 `TOTAL=431 FAIL=0`。其中 TaCZ 段包括：
 
 - 四个运行期反射断言：`TaczBulletSpawnMixin`、`TaczHitboxHistoryMixin`、`TaczEntityUtilMixin` 的 handler 已合并到目标类，且枪械动画提供者已注册。
 - 真实持枪姿态：用真实 TaCZ 枪械索引与 `IGun` 枪弹栈覆盖 `m4a1`、`m1911`、`rpg7`、`hk_mp5a5`、`aa12`、`m700`、`m1866`、`m249`、`minigun` 九把枪，分别在站立、行走、奔跑、趴下、趴下移动下检查 `PlayerPoseHistory.live` 枪械动画、内/外层形状构建与真实 `EntityUtil.findEntityOnPath` 命中；断言命中不走 AABB 回退、外层帽檐带只在外层命中、历史样本保持同一动画。`smg`/`shotgun`/`sniper`/`dmr`/`mg` 必须归一为 `rifle`；`minigun` 必须选中 `tac:*$tacz:minigun` 覆盖动画而不是通用步枪姿势。
@@ -73,11 +74,12 @@ GD656Peek `0.1.1` 自己也有 TaCZ 兼容 Mixin：在 `EntityUtil.getHitResult`
 - 单目标/多目标静止缝隙否决、中心命中、候选补充、稳定排序、旁观者排除；单目标在形状把玩家命中推远后改判更近的非玩家，非玩家命中读取自定义 `HeadShotAABBConfigRead` 并返回 `isHeadshot=true`，以及单/多目标对同载具乘客的不同过滤谓词。
 - 服务端一次性枪械覆盖：写入 TaCZ 同步冷却/换弹状态与 shooter 时间戳，断言主频道仍为 `tac:hold:rifle` 时，开火选择 `tac:hold:fire:rifle` 且时间为 0.02s，换弹优先选 `tac:reload:rifle` 且时间为 0.202s，换弹结束后近战选 `tac:melee:rifle`；主频道/覆盖层不互相冒充。
 - 通用边缘路径新增蹲姿中心命中、蹲姿命中点来自模型后缘、`PlayerHitPoseClock` 进入移动/推进 10 tick/停下三段计时断言。
+- 鞘翅/爬梯：分类为 `ELYTRA`/`LADDER`，模型在 vanilla AABB 外命中（鞘翅射线在翼盒外侧、爬梯射线在手臂一侧，vanilla clip 同时落空），鞘翅样本带服务端重建翼角，梯子朝北时 `renderYaw=bodyYaw=0`、朝东时 `bodyYaw=0` 而 `renderYaw=90`。
 - 服务端配置 `PlayerHitboxOuterSkin`：`false` 时 35 盒、`true` 时 46 盒（2_steve 站姿，外层盒包含全部内层盒），外层帽子顶部从 2.0 抬到 2.03125；内层中心射线在两种模式都命中，帽子带仅外层命中，切回内层后缓存刷新。
 - 真实位置差构造的 ping=1 历史样本：三帧移动样本与 TaCZ `getVelocity`/`getBoundingBox` 一致，四个水平方向都能在历史样本位置补命中；不使用 `setDeltaMovement` 伪造速度。
 - 卧姿腿超出 AABB 的补命中、卧姿头端/脚端 `HEAD`/`BODY` 分区。
 
-单元测试覆盖 `HitPoseFactoryTest`（站姿/蹲伏/卧姿、头部转动与最终 Head 后处理、胸段侧弯、四向身体朝向、移动卧姿、动画时间、渲染偏移、PLAY_ONCE 夹帧、TaCZ 枪型归一/按枪 id 覆盖/主覆盖频道选择）与 `ProjectilePlayerHitQueryTest`（守卫盒、`+0.01` 偏移、蹲姿 `-0.125` 与 GD 侧倾顺序），`TaczBulletSpawnTest` 继续覆盖移动与左右平移起点。全量单元测试为 `1082 tests / 0 failures / 0 errors / 12 skipped`；无 TaCZ 的同一服务器自检为 `TOTAL=86 FAIL=0`，日志确认跳过 TaCZ 断言且无类加载错误，验证可选依赖隔离。GD656Peek、LR 本次未复跑；历史 GD656Peek 记录不能替代当前基线复跑（当前 TaCZ 基线为 423）。这些是可重复的离线/专用服务器结果，不是真实客户端开枪、伤害结算或 GPU 视觉验收；没有启动 Minecraft 客户端。
+单元测试覆盖 `HitPoseFactoryTest`（站姿/蹲伏/卧姿/鞘翅/爬梯、头部转动与最终 Head 后处理、胸段侧弯、四向身体朝向、移动卧姿、鞘翅翼角/弹簧/循环时间、爬梯三态/循环、动画时间、渲染偏移、PLAY_ONCE 夹帧、TaCZ 枪型归一/按枪 id 覆盖/主覆盖频道选择）、`ProjectilePlayerHitQueryTest`（守卫盒、`+0.01` 偏移、蹲姿 `-0.125`、renderYaw 与 bodyYaw 分离、GD 侧倾顺序）和 `PlayerElytraPoseTrackerTest`（60 FPS 翼角滤波、二阶弹簧与目标分支）。全量单元测试为 `1089 tests / 0 failures / 0 errors / 12 skipped`；无 TaCZ 的同一服务器自检为 `TOTAL=94 FAIL=0`，日志确认跳过 TaCZ 断言且无类加载错误，验证可选依赖隔离；TaCZ 专用自检为 `TOTAL=431 FAIL=0`。GD656Peek、LR 本次未复跑；历史 GD656Peek 记录不能替代当前基线复跑。这些是可重复的离线/专用服务器结果，不是真实客户端开枪、伤害结算或 GPU 视觉验收；没有启动 Minecraft 客户端。
 
 ## 多帧动画受击箱审查图
 
