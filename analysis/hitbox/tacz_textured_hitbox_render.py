@@ -16,6 +16,7 @@ No Minecraft client is started.
 from __future__ import annotations
 
 import argparse
+import copy
 import math
 import re
 import sys
@@ -50,9 +51,32 @@ def anim_time(anim: dict, phase: float) -> float:
     return value + float(length) if value < 0.0 else value
 
 
-def sample_pose(main_anims: dict, tac_anims: dict, *, base: str, gun: str,
+def _elytra_asset(main_anim: dict, yaw_spring: float, pitch_spring: float) -> dict:
+    """把 elytra_fly 的两个二阶弹簧调用替换为服务端重建值。
+
+    Python 动画采样器不实现完整的 second_order；这里只替换资产中精确的两个
+    ``kinetic.second_order('鞘翅yaw'/'鞘翅pitch', ...)`` 调用，其余表达式与关键帧
+    仍由原始内置动画数据求值。``kinetic.elytra_rot_z`` 由 ``_VARS`` 提供。
+    """
+    def replace(value):
+        if isinstance(value, str):
+            return (value
+                    .replace("kinetic.second_order('鞘翅yaw', -kinetic.head_yaw, 1, 0.8, 0)",
+                             f"({float(yaw_spring):.9f})")
+                    .replace("kinetic.second_order('鞘翅pitch', -kinetic.head_pitch, 1, 0.8, 0)",
+                             f"({float(pitch_spring):.9f})"))
+        if isinstance(value, list):
+            return [replace(v) for v in value]
+        if isinstance(value, dict):
+            return {k: replace(v) for k, v in value.items()}
+        return value
+    return replace(copy.deepcopy(main_anim))
+
+
+def sample_pose(main_anims: dict, tac_anims: dict, *, base: str, gun: str | None,
                 phase: float, head_yaw: float, pitch: float, moving: bool,
-                prone: bool, body_yaw: float) -> Dict[str, Dict[str, list]]:
+                prone: bool, body_yaw: float, time_driven: bool | None = None,
+                elytra: dict | None = None) -> Dict[str, Dict[str, list]]:
     """Merge the main pose and the gun overlay exactly like HitPoseFactory.
 
     The gun overlay is applied after the main animation; per-channel values it
@@ -61,9 +85,14 @@ def sample_pose(main_anims: dict, tac_anims: dict, *, base: str, gun: str,
     saved = dict(ar._VARS)
     ar._VARS["kinetic.head_yaw"] = float(head_yaw)
     ar._VARS["kinetic.head_pitch"] = float(pitch)
+    if elytra is not None:
+        ar._VARS["kinetic.elytra_rot_z"] = float(elytra["rot_z"])
     try:
         main = main_anims[base]
-        base_time = 0.0 if (prone or not moving) else anim_time(main, phase)
+        if elytra is not None:
+            main = _elytra_asset(main, elytra["yaw_spring"], elytra["pitch_spring"])
+        driven = moving and not prone if time_driven is None else time_driven
+        base_time = anim_time(main, phase) if driven else 0.0
         pose = ar.sample_animation(main, base_time)
         if gun:
             gun_anim = tac_anims[gun]
@@ -327,6 +356,100 @@ def union_bounds(bounds_list):
 
 # ---------------------------------------------------------------- actions
 
+def _second_order_step(value: float, state: dict, dt: float) -> float:
+    """与 Java PlayerElytraPoseTracker.SecondOrderFilter / 客户端 SecondOrder 一致。"""
+    f = 1.0
+    c = 0.8
+    r = 0.0
+    k1 = c / math.pi / f
+    k2 = 1.0 / (2.0 * math.pi * f) / (2.0 * math.pi * f)
+    k3 = r * c / 2.0 / math.pi / f
+    input_function_dot = (value - state["input_function"]) / dt
+    state["input_function"] = value
+    max_dt = math.sqrt(4.0 * k2 + k1 * k1) - k1
+    cycles = max(1, math.ceil(dt / max_dt))
+    step = dt / cycles
+    sim = state["sim"]
+    sim_dot = state["sim_dot"]
+    for _ in range(cycles):
+        sim += step * sim_dot
+        sim_dot += step * (k3 * input_function_dot + value - sim - k1 * sim_dot) / k2
+    state["sim"] = sim
+    state["sim_dot"] = sim_dot
+    return sim
+
+
+def _second_order_reset(value: float) -> dict:
+    return {"input_function": value, "sim": value, "sim_dot": 0.0}
+
+
+def _elytra_wing_target(vy: float) -> float:
+    """客户端 ElytraModel 的 f1（角度）；vy 为服务端速度的垂直分量。"""
+    horizontal = 0.35
+    if vy < 0.0:
+        norm_y = vy / math.sqrt(horizontal * horizontal + vy * vy)
+        f4 = 1.0 - ((-norm_y) ** 1.5)
+    else:
+        f4 = 1.0
+    radians = f4 * (-math.pi / 2.0) + (1.0 - f4) * math.radians(-15.0)
+    return math.degrees(radians)
+
+
+def _elytra_inputs(t: float) -> Tuple[float, float, float]:
+    period = 2.0
+    wave = 2.0 * math.pi * t / period
+    down = 0.5 - 0.5 * math.cos(wave)
+    vy = -2.0 * down
+    head_yaw = 30.0 * math.sin(wave)
+    pitch = -10.0 + 15.0 * math.sin(2.0 * wave)
+    return vy, head_yaw, pitch
+
+
+def _elytra_action_frames(count: int = 40) -> List[dict]:
+    dt = 0.05
+    period = 2.0
+    first_order = 1.0 - 0.9 ** 3.0
+    pre_ticks = 400  # 10 cycles，让一阶/二阶状态进入周期稳态
+
+    vy0, hy0, p0 = _elytra_inputs(-pre_ticks * dt)
+    rot_z = _elytra_wing_target(vy0)
+    yaw = _second_order_reset(-hy0)
+    pitch_spring = _second_order_reset(-p0)
+    frames: List[dict] = []
+    for k in range(-pre_ticks + 1, count):
+        t = k * dt
+        vy, head_yaw, pitch = _elytra_inputs(t)
+        target = _elytra_wing_target(vy)
+        rot_z += (target - rot_z) * first_order
+        yaw_value = _second_order_step(-head_yaw, yaw, dt)
+        pitch_value = _second_order_step(-pitch, pitch_spring, dt)
+        if k < 0:
+            continue
+        frames.append(dict(
+            name="elytra", base="elytra_fly", gun=None, phase=t,
+            head_yaw=head_yaw, pitch=pitch, moving=True, sprint=False, prone=False,
+            body_yaw=0.0, time_driven=True,
+            elytra={"rot_z": rot_z, "yaw_spring": yaw_value, "pitch_spring": pitch_value},
+            label=f"elytra_fly {t:.2f}s · wing {rot_z:.0f}°"))
+    assert len(frames) == count
+    return frames
+
+
+def _ladder_action_frames() -> List[dict]:
+    sections = (("ladder_up", 20), ("ladder_stillness", 20),
+                ("ladder_down", 20), ("ladder_stillness", 20))
+    frames: List[dict] = []
+    for base, count in sections:
+        for i in range(count):
+            phase = i / 20.0
+            frames.append(dict(
+                name="ladder", base=base, gun=None, phase=phase,
+                head_yaw=0.0, pitch=0.0, moving=True, sprint=False, prone=False,
+                body_yaw=0.0, render_yaw=0.0, time_driven=True,
+                label=f"{base} {phase:.2f}s"))
+    return frames
+
+
 def action_frames(action: str) -> List[dict]:
     if action == "walk":
         return [dict(name="walk", base="walk", gun="tac:hold:rifle", phase=i / 20.0,
@@ -365,6 +488,10 @@ def action_frames(action: str) -> List[dict]:
                                prone=False, body_yaw=body_yaw,
                                label=f"four directions · yaw {int(body_yaw)}° · phase {i / 20.0:.2f}s"))
         return frames
+    if action == "elytra":
+        return _elytra_action_frames()
+    if action == "ladder":
+        return _ladder_action_frames()
     raise ValueError(action)
 
 
@@ -375,6 +502,8 @@ VIEWS = {
     "prone-bend": (12.0, 58.0),
     "prone-crawl": (26.0, 34.0),
     "four-directions": (32.0, 18.0),
+    "elytra": (65.0, 10.0),
+    "ladder": (45.0, 10.0),
 }
 
 
@@ -391,7 +520,19 @@ class Scene:
     def pose_for(self, spec: dict):
         pose = sample_pose(self.main_anims, self.tac_anims, base=spec["base"], gun=spec["gun"],
                            phase=spec["phase"], head_yaw=spec["head_yaw"], pitch=spec["pitch"],
-                           moving=spec["moving"], prone=spec["prone"], body_yaw=spec["body_yaw"])
+                           moving=spec["moving"], prone=spec["prone"], body_yaw=spec["body_yaw"],
+                           time_driven=spec.get("time_driven"), elytra=spec.get("elytra"))
+        # HitPoseFactory.build 在所有动画层之后做最终 Head 后处理：
+        # builder.rotate(Head, rot.x - pitch, rot.y - headYaw, rot.z)。
+        head = next((bone for bone in self.bones if bone.name == "Head"), None)
+        if head is not None:
+            entry = pose.setdefault("Head", {})
+            rotation = entry.get("rotation")
+            if rotation is None:
+                rotation = head.rotation or [0.0, 0.0, 0.0]
+            entry["rotation"] = [float(rotation[0]) - float(spec["pitch"]),
+                                 float(rotation[1]) - float(spec["head_yaw"]),
+                                 float(rotation[2])]
         return pose
 
     def render(self, spec: dict, outer: bool = False, *, size: int = 384,
@@ -400,7 +541,8 @@ class Scene:
         boxes = build_boxes(self.bones, pose, outer)
         shown = visible_boxes(boxes)
         yaw, pitch = VIEWS[spec["name"]]
-        world_rotate = 180.0 - spec["body_yaw"]
+        render_yaw = spec.get("render_yaw", spec["body_yaw"])
+        world_rotate = 180.0 - render_yaw
         edges = front_edge_segments(boxes, shown, world_rotate, yaw, pitch)
         saved = {}
         if not include_outer_mesh:
@@ -424,12 +566,12 @@ class Scene:
         return image, boxes, shown
 
 
-def with_caption(image: Image.Image, text: str) -> Image.Image:
+def with_caption(image: Image.Image, text: str, font_size: int = 16) -> Image.Image:
     bar_h = 32
     out = Image.new("RGB", (image.width, image.height + bar_h), BACKGROUND)
     out.paste(image, (0, 0))
     draw = ImageDraw.Draw(out)
-    draw.text((8, image.height + 6), text, fill=TEXT, font=font(16))
+    draw.text((8, image.height + 6), text, fill=TEXT, font=font(font_size))
     return out
 
 

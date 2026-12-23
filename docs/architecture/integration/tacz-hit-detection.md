@@ -123,6 +123,20 @@ python3 analysis/hitbox/tacz_textured_hitbox_render.py --skin /path/to/skin.png 
 python3 analysis/hitbox/make_tacz_skin_gifs.py --skin /path/to/skin.png
 ```
 
+### 鞘翅与爬梯动画的真实皮肤渲染
+
+`analysis/hitbox/make_elytra_ladder_gifs.py` 使用同一份 64×64 皮肤和内置 `elytra_fly` / `ladder_up` / `ladder_stillness` / `ladder_down` 资产，逐帧输出模型与真实逐立方体受击盒。鞘翅帧先按服务端 `PlayerElytraPoseTracker` 的 60 FPS 一阶等效、固定 50ms 二阶步长重建翼角与 `鞘翅yaw`/`鞘翅pitch`，并应用生产 `HitPoseFactory` 的最终 Head 后处理；爬梯帧展示上/停/下三态。每帧左半为默认内层受击盒，右半为 `PlayerHitboxOuterSkin=true` 外层扩展，模型本身都显示完整真实皮肤。橙色线=HEAD 受击盒，青色线=BODY 受击盒；这是离线纹理诊断渲染，不是 Minecraft 客户端实机截图，也未读取客户端骨骼。
+
+- [鞘翅飞行与受击箱（40 帧，2.0s 循环）](../../status/figures/kinetic-hitbox-elytra.gif)
+- [爬梯上/停/下与受击箱（80 帧，4.0s）](../../status/figures/kinetic-hitbox-ladder.gif)
+- [鞘翅 + 爬梯合集（120 帧）](../../status/figures/kinetic-hitbox-elytra-ladder.gif)
+
+复现：
+
+```bash
+python3 analysis/hitbox/make_elytra_ladder_gifs.py --actions elytra ladder
+```
+
 ## 版本边界
 
 TaCZ 内部类与注入点随版本变化。后续若扩大适配范围，必须针对构建实际固定的 `1.2.0-hotfix` 构件核对构造器、候选收集、历史样本、命中点、headshot 与伤害循环，并在缺少 TaCZ 时验证 Mixin 不加载和回退；只通过另一 TaCZ 版本的编译或离线检查不能证明兼容。构建把 TaCZ 作为可选依赖，不打包其类；Zarith/Jolt 由 Ragdollified 侧另行提供，与 TaCZ 命中链独立。
