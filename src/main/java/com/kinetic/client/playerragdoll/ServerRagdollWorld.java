@@ -18,13 +18,36 @@ public final class ServerRagdollWorld implements AutoCloseable {
     public ServerRagdollWorld(float[] anchorX, float[] anchorY, float[] anchorZ,
                               float[] positions, float[] rotations,
                               TempAllocator allocator, JobSystem jobSystem) {
+        this(anchorX, anchorY, anchorZ, positions, rotations, allocator, jobSystem, true);
+    }
+
+    /**
+     * @param defaultFloor 是否加服务端装死默认的脚下局部地板。离线场景夹具传 false，
+     *                     再通过 {@link #addStaticBox} 加自己的地形。
+     */
+    public ServerRagdollWorld(float[] anchorX, float[] anchorY, float[] anchorZ,
+                              float[] positions, float[] rotations,
+                              TempAllocator allocator, JobSystem jobSystem,
+                              boolean defaultFloor) {
         var rig = PlayerRagdollRig.anchorsOnly(anchorX, anchorY, anchorZ);
         this.simulation = PlayerRagdollSimulation.create(rig, positions, rotations,
                 null, null, allocator, jobSystem);
-        // 装死只在实体脚下这一块局部平面上倒下；服务端不需要扫描整个区块地形。
-        this.simulation.addStaticBox(0f, -0.5f, 0f, 8f, 0.5f, 8f);
+        if (defaultFloor) {
+            // 装死只在实体脚下这一块局部平面上倒下；服务端不需要扫描整个区块地形。
+            this.simulation.addStaticBox(0f, -0.5f, 0f, 8f, 0.5f, 8f);
+        }
         this.simulation.optimizeBroadPhase();
         read();
+    }
+
+    /** 离线场景夹具用的静态盒；中心/半尺寸均为实体局部系，单位格。 */
+    public void addStaticBox(float centerX, float centerY, float centerZ,
+                             float halfX, float halfY, float halfZ) {
+        simulation.addStaticBox(centerX, centerY, centerZ, halfX, halfY, halfZ);
+    }
+
+    public void optimizeBroadPhase() {
+        simulation.optimizeBroadPhase();
     }
 
     public void step(float seconds) {

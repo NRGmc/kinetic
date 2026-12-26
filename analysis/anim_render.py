@@ -696,7 +696,8 @@ def rotate_y_point(p, degrees):
 
 def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=180.0, pitch=14.0,
                 zoom=1.0, bg=(24, 26, 30), show_ground=True, extra_boxes=(), texture=None,
-                bounds=None, extra_textured_quads=(), extra_edges=(), world_rotate=0.0):
+                bounds=None, extra_textured_quads=(), extra_edges=(), world_rotate=0.0,
+                world_offset=(0.0, 0.0, 0.0)):
     """把模型在给定姿态下渲染成 (w,h,RGB bytes)。extra_boxes: [(matrix, size, color)] 附加盒体；
     extra_edges: [(a, b, rgb)] 世界空间的受击箱线框；world_rotate 绕 Y 轴旋转整副模型（身体朝向）。
 
@@ -709,6 +710,10 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
     序列图因此看不出腾空，所以跳跃审查必须用固定窗。
     """
     world_of = world_resolver(bones, pose)
+    off_x, off_y, off_z = world_offset
+
+    def offset(p):
+        return (p[0] + off_x, p[1] + off_y, p[2] + off_z)
 
     # 收集三角面
     tris = []  # (v0,v1,v2, color, normal, uv_triangle)
@@ -718,7 +723,7 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
         color = bone_color(bone.name)
         for cube in bone.cubes:
             for face, pts, uvbase, uvsize in cube_faces(cube):
-                wp = [rotate_y_point(mat_apply(m, p), world_rotate) for p in pts]
+                wp = [offset(rotate_y_point(mat_apply(m, p), world_rotate)) for p in pts]
                 all_pts.extend(wp)
                 normal = mat_apply_dir(m, FACE_NORMALS[face])
                 normal = rotate_y_point(normal, world_rotate)
@@ -736,7 +741,7 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
         ox, oy, oz, sx, sy, sz = box
         cube = {"origin": [ox, oy, oz], "size": [sx, sy, sz]}
         for face, pts, _ub, _us in cube_faces(cube):
-            wp = [rotate_y_point(mat_apply(matrix, p), world_rotate) for p in pts]
+            wp = [offset(rotate_y_point(mat_apply(matrix, p), world_rotate)) for p in pts]
             all_pts.extend(wp)
             normal = mat_apply_dir(matrix, FACE_NORMALS[face])
             normal = rotate_y_point(normal, world_rotate)
@@ -746,7 +751,7 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
             tris.append((wp[0], wp[2], wp[3], color, normal, None, None))
 
     for pts, uvs, normal, quad_tex in extra_textured_quads:
-        wp = [rotate_y_point(p, world_rotate) for p in pts]
+        wp = [offset(rotate_y_point(p, world_rotate)) for p in pts]
         all_pts.extend(wp)
         n = rotate_y_point(normal, world_rotate)
         ln = math.sqrt(sum(c * c for c in n)) or 1.0
@@ -757,9 +762,12 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
                      (uvs[0], uvs[2], uvs[3]), quad_tex))
 
     edge_segments = []
-    for a, b, rgb in extra_edges:
-        ra, rb = rotate_y_point(a, world_rotate), rotate_y_point(b, world_rotate)
-        edge_segments.append((ra, rb, rgb))
+    for edge in extra_edges:
+        a, b, rgb = edge[0], edge[1], edge[2]
+        # 可选第 4 项：线宽（超采样画布像素）。缺省保持原有 1。
+        edge_thickness = edge[3] if len(edge) > 3 else 1
+        ra, rb = offset(rotate_y_point(a, world_rotate)), offset(rotate_y_point(b, world_rotate))
+        edge_segments.append((ra, rb, rgb, edge_thickness))
         all_pts.append(ra)
         all_pts.append(rb)
 
@@ -813,11 +821,12 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
     if show_ground:
         draw_ground(canvas, project, center, extent)
 
-    for a, b, rgb in edge_segments:
+    for segment in edge_segments:
+        a, b, rgb, edge_thickness = segment[0], segment[1], segment[2], segment[3]
         pa, pb = project(a), project(b)
         if pa and pb:
             # 线框贴着模型表面，给一点深度偏移，避免与同一位置的三角面互相遮挡。
-            line(canvas, pa, pb, rgb, thickness=1, z_bias=0.12)
+            line(canvas, pa, pb, rgb, thickness=edge_thickness, z_bias=0.12)
 
     return downsample(canvas, ss)
 

@@ -3,6 +3,7 @@ package com.kinetic.geckolib3.geo.render.built;
 import com.kinetic.geckolib3.core.molang.util.StringPool;
 import com.kinetic.proto.mixel.asset.model.data.Bone;
 import org.joml.Vector3f;
+import org.jetbrains.annotations.Nullable;
 
 public class GeoBone {
     private final String name;
@@ -11,6 +12,8 @@ public class GeoBone {
     private final Vector3f rotation;
     private final Vector3f pivot;
     private final boolean debug;
+    @Nullable
+    private final String parent;
 
     public GeoBone(Bone bone, GeoLocator locator) {
         if (bone.nameNullOrBlank()
@@ -25,6 +28,7 @@ public class GeoBone {
         this.pivot = new Vector3f(bone.pivot().getFloat(0),
                 bone.pivot().getFloat(1), bone.pivot().getFloat(2));
         this.debug = bone.debug().orElse(false);
+        this.parent = bone.parentUnsafe();
     }
 
     public String name() {
@@ -49,5 +53,11 @@ public class GeoBone {
 
     public boolean debug() {
         return debug;
+    }
+
+    /** 模型 JSON 里的父骨骼名；根骨骼为 null。 */
+    @Nullable
+    public String parent() {
+        return parent;
     }
 }

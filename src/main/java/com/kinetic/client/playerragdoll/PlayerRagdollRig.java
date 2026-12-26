@@ -5,6 +5,9 @@ import com.kinetic.geckolib3.model.AnimatedGeoModel;
 import it.unimi.dsi.fastutil.ints.Int2ReferenceMap;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.HashMap;
+import java.util.Map;
+
 /**
  * 玩家自研布娃娃的解剖表：15 段刚体、14 个关节、每段的盒半尺寸/质量/中心。
  *
@@ -195,6 +198,44 @@ public final class PlayerRagdollRig {
             az[child] = pivot.z;
         }
         return new Resolved(bone, ax, ay, az);
+    }
+
+    /**
+     * 每个刚体在**模型真实骨骼层级**里最近的「被驱动刚体」祖先；没有则 -1。
+     *
+     * <p>布娃娃的物理关节表把腿直接挂在骨盆（{@code UpBody}）上，但 KINETIC 模型的腿在
+     * {@code DownBody}（{@code AllBody} 的子骨骼）下，与 {@code UpBody} 平级。回写骨骼属性时
+     * 必须按模型层级找父级，否则腿不会跟着躯干倒。手臂的 {@code Arm}、头的 {@code AllHead/MHead}
+     * 仍挂在被驱动刚体下，结果与物理关节父级一致。
+     */
+    public static int[] visualParents(AnimatedGeoModel model) {
+        Map<String, Integer> driven = new HashMap<>();
+        for (int i = 0; i < BODY_COUNT; i++) {
+            driven.put(BODIES[i].boneName(), i);
+        }
+        Map<String, AnimatedGeoBone> byName = new HashMap<>();
+        for (AnimatedGeoBone bone : model.getSortedBones()) {
+            byName.put(bone.getBoneData().name(), bone);
+        }
+        int[] out = new int[BODY_COUNT];
+        for (int i = 0; i < BODY_COUNT; i++) {
+            AnimatedGeoBone bone = byName.get(BODIES[i].boneName());
+            int found = -1;
+            while (bone != null) {
+                String parentName = bone.getBoneData().parent();
+                if (parentName == null || parentName.isEmpty()) {
+                    break;
+                }
+                Integer index = driven.get(parentName);
+                if (index != null) {
+                    found = index;
+                    break;
+                }
+                bone = byName.get(parentName);
+            }
+            out[i] = found;
+        }
+        return out;
     }
 
     /** 该刚体的半尺寸换成格。 */

@@ -50,6 +50,8 @@ final class PlayerRagdollInstance implements AutoCloseable {
     private ResourceLocation texture;
 
     private final PlayerRagdollRig.Resolved rig;
+    /** 模型层级里最近的被驱动祖先；物理关节父级不一定等于骨骼父级（腿挂在 DownBody）。 */
+    private final int[] visualParent;
     private final PlayerRagdollSimulation simulation;
     /** 地形静态盒（世界里的方块碰撞形状）；离线测试没有 Level 时为 null。 */
     @Nullable
@@ -118,6 +120,7 @@ final class PlayerRagdollInstance implements AutoCloseable {
 
             this.base = capturedAttributes.clone();
             this.model = new AnimatedGeoModel(source);
+            this.visualParent = PlayerRagdollRig.visualParents(model);
             this.attributes = model.getBoneAttributes();
             System.arraycopy(base, 0, attributes, 0, Math.min(base.length, attributes.length));
 
@@ -245,7 +248,7 @@ final class PlayerRagdollInstance implements AutoCloseable {
 
         System.arraycopy(base, 0, attributes, 0, Math.min(base.length, attributes.length));
         for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
-            int parent = PlayerRagdollRig.BODIES[i].parent();
+            int parent = visualParent[i];
             // L = C⁻¹ · D_parent⁻¹ · D · C · L0
             scratchA.set(chainFrame[i]).conjugate();
             if (parent >= 0) {

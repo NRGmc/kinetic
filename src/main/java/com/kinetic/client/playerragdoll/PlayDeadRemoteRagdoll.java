@@ -23,6 +23,8 @@ final class PlayDeadRemoteRagdoll implements AutoCloseable {
     private final AnimatedGeoModel model;
     private final GeoModelState renderState = new GeoModelState();
     private final PlayerRagdollRig.Resolved rig;
+    /** 模型层级里最近的被驱动祖先（不一定是物理关节父级，腿是典型）。 */
+    private final int[] visualParent;
     private final float[] base;
     private final float[] attributes;
     private final float widthScale;
@@ -53,6 +55,7 @@ final class PlayDeadRemoteRagdoll implements AutoCloseable {
         this.base = capturedPose.attributes().clone();
         this.attributes = model.getBoneAttributes();
         this.rig = rig;
+        this.visualParent = PlayerRagdollRig.visualParents(model);
         this.widthScale = capturedPose.widthScale();
         this.heightScale = capturedPose.heightScale();
         this.modelId = capturedPose.modelId();
@@ -128,7 +131,9 @@ final class PlayDeadRemoteRagdoll implements AutoCloseable {
         }
         System.arraycopy(base, 0, attributes, 0, Math.min(base.length, attributes.length));
         for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
-            int parent = PlayerRagdollRig.BODIES[i].parent();
+            // 回写骨骼属性要看模型真实层级：物理关节把腿挂在骨盆，但模型腿在
+            // DownBody 下，与骨盆平级；用物理父级会让腿不跟着躯干倒。
+            int parent = visualParent[i];
             scratchA.set(chainFrame[i]).conjugate();
             if (parent >= 0) {
                 scratchA.mul(scratchB.set(delta[parent]).conjugate());

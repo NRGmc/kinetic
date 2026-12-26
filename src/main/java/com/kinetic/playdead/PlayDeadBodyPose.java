@@ -19,6 +19,8 @@ public final class PlayDeadBodyPose {
     public final float[] anchorsX = new float[PlayerRagdollRig.BODY_COUNT];
     public final float[] anchorsY = new float[PlayerRagdollRig.BODY_COUNT];
     public final float[] anchorsZ = new float[PlayerRagdollRig.BODY_COUNT];
+    /** 模型层级里最近的被驱动刚体祖先；没有则 -1（腿在 DownBody 下，无被驱动祖先）。 */
+    public final int[] parentBodies = new int[PlayerRagdollRig.BODY_COUNT];
 
     private PlayDeadBodyPose() {
     }
@@ -31,11 +33,27 @@ public final class PlayDeadBodyPose {
         var template = pose.template();
         double[] cur = pose.currentWorld();
         double[] rest = pose.restWorld();
+        java.util.Arrays.fill(result.parentBodies, -1);
         for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
             var body = PlayerRagdollRig.BODIES[i];
             int bone = template.indexOf(body.boneName());
             if (bone < 0) {
                 return null;
+            }
+            // 按命中骨架（=模型骨骼层级）找最近的本表刚体祖先，不能直接用物理关节父级。
+            for (int p = template.bones()[bone].parent(); p >= 0; p = template.bones()[p].parent()) {
+                String parentName = template.bones()[p].name();
+                int parentBody = -1;
+                for (int j = 0; j < PlayerRagdollRig.BODY_COUNT; j++) {
+                    if (PlayerRagdollRig.BODIES[j].boneName().equals(parentName)) {
+                        parentBody = j;
+                        break;
+                    }
+                }
+                if (parentBody >= 0) {
+                    result.parentBodies[i] = parentBody;
+                    break;
+                }
             }
             // 命中骨架已镜像 X；布娃娃的解剖中心仍按模型 JSON 原始符号书写。
             double cx = -body.cx();

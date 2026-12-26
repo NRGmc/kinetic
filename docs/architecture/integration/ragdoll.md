@@ -11,12 +11,13 @@
 - 权限：`/kinetic playdead allow|deny|status <targets>`（权限等级 2）。`PlayDeadCapability` 只把 `allowed` 写入玩家 NBT，缺键默认 false；死亡克隆只复制权限，阶段与冷却不持久化。撤权、真实死亡、登出、换维度都结束会话。
 - 状态：服务端 `PlayDeadService` 维护 `ALIVE → RAGDOLL → RECOVERING → ALIVE`。热键（默认 Alt+G）只发送 `PlayDeadRequest` 绝对进入/退出意图；进入受权限、存活、旁观/载具/睡眠/攀爬/飞行/游泳、落地、内置模型、冷却与 Jolt 可用性约束。
 - 物理：`RAGDOLL` 用服务端 Jolt 的世界内实体局部模拟，15 段刚体/14 关节与客户端死亡布娃娃共用 `PlayerRagdollRig`；初始化姿态来自服务端可复算的命中骨架（`HitPoseFactory.captureBonePose`），不读取也不上传客户端骨骼。没有服务端 Zarith 时拒绝进入，时间线不伪造；同时活跃装死会话上限为 8，单会话以 20 Hz 步进并在刚体睡眠后停止。
-- 同步：`PlayDeadState` 通知追踪者与本人阶段；`PlayDeadFrame` 广播 15 个刚体的世界位姿（首帧/新观察者附带 `capturedGlobal`/`capturedLocal` 常量）。协议 ID 28–30，版本 `0.6.0-unstable`。客户端 `PlayDeadRemoteRagdoll` 只按服务端刚体重建模型，不跑第二套物理。
+- 同步：`PlayDeadState` 通知追踪者与本人阶段；`PlayDeadFrame` 广播 15 个刚体的世界位姿（首帧/新观察者附带 `capturedGlobal`/`capturedLocal` 常量）。协议 ID 28–30，版本 `0.6.0-unstable`。客户端 `PlayDeadRemoteRagdoll` 只按服务端刚体重建模型，不跑第二套物理。回写骨骼属性时按模型真实层级找最近的被驱动祖先（`PlayerRagdollRig.visualParents`）：KINETIC 模型的腿在 `DownBody`（`AllBody` 子骨骼）下，与 `UpBody` 平级，不能直接用物理关节父级，否则腿不跟着躯干倒；该修正同样用于死亡布娃娃的 `PlayerRagdollInstance`。
 - 起身：服务端把各刚体位置向静止站姿插值、朝向向单位四元数 slerp（头、手臂等有错峰），恢复期间命中形状仍为 `PLAY_DEAD`；完成后清会话、隐藏取消、动作锁解除。客户端不自行决定起身。
 - 行动锁：服务端替换移动包为原地/锁定朝向，取消交互、攻击、使用、丢弃/换手、容器、破坏进度与非 `kinetic` 命名空间的 C2S 自定义负载；TaCZ 开火/换弹/近战包被挡，已预约的近战/换弹 tick 通过可选 mixin 暂停。客户端清零移动输入并取消攻击/使用预测。
 - 伤害：不取消 `LivingAttack/Hurt/Damage/KnockBack/Fall`，不每 tick 清空速度，不把玩家设成死亡/旁观/睡眠；TaCZ 弹道、爆炸伤害与击退、近战、摔落继续按原版结算。
 - 命中形状：装死玩家的直接投射物与 TaCZ 历史/LR/通用路径使用服务端 15 个刚体的 OBB（`PLAY_DEAD`，头刚体为 HEAD）；刚体睡着后仍提供最后权威姿态，不回退 AABB。候选搜索余量 1.5 格覆盖躺姿越界；GD656Peek 侧倾在装死期间忽略，TaCZ 枪械动画不叠加。模型范围仍只有 `2_steve`/`1_alex`。
 - 未验证边界：真实客户端/GPU/键位/相机/动画观感、Windows、双端联机与真实网络延迟；本页数字来自离线单元测试和 JVM 专用服务器自检。客户端不显示装死时的护甲/手持物/披风；死亡布娃娃与装死会话的视觉检查需实机验收。
+- 离线可视化：`PlayDeadOfflineVisualFixture` 用同一套 `ServerRagdollWorld`（20 Hz）和 12 tick 分肢起身导出平地/靠墙/凹坑三套帧；`analysis/playdead/make_player_playdead_gif.py` 以真实皮肤离线渲染，叠加服务端 15 刚体受击盒（橙=头、青=躯干、绿=手臂、紫=腿）和白色轮廓，输出 [GIF](../../status/figures/kinetic-player-playdead.gif)（252 帧，50 ms/帧）与 [分镜](../../status/figures/kinetic-player-playdead-storyboard.png)。三套地形是离线场景夹具里的静态盒，不是客户端地图录屏；生产服务端当前仍只在脚下放一块局部地板。这是离线软件栅格化，不是 Minecraft 客户端/GPU 验收。
 
 ## 玩家自研布娃娃物理（实验分支）
 
