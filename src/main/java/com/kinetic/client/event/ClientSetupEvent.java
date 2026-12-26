@@ -152,6 +152,7 @@ public class ClientSetupEvent {
 
         event.register(DebugAnimationKey.DEBUG_ANIMATION_KEY);
         event.register(ExtraPlayerConfigKey.EXTRA_PLAYER_RENDER_KEY);
+        event.register(com.kinetic.client.input.PlayDeadKey.PLAY_DEAD_KEY);
     }
 
     @SubscribeEvent

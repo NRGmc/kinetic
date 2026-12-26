@@ -21,6 +21,7 @@ public class RootCommand {
         root.then(MolangCommand.get());
         root.then(PingCommand.get());
         root.then(NetStatsCommand.get());
+        root.then(PlayDeadCommand.get());
         dispatcher.register(root);
     }
 

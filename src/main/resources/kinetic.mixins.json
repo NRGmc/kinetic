@@ -33,10 +33,15 @@
     "ConnectionMixin",
     "ProjectileEntityMixin",
     "ServerPlayerMixin",
+    "ServerGamePacketListenerMixin",
+    "ServerPlayerGameModeMixin",
+    "PlayerPlayDeadMixin",
     "ProjectileUtilMixin",
     "LrThrowableItemEntityMixin",
     "TaczEntityUtilMixin",
     "TaczHitboxHistoryMixin",
-    "TaczBulletSpawnMixin"
+    "TaczBulletSpawnMixin",
+    "TaczMeleeLockMixin",
+    "TaczReloadLockMixin"
   ]
 }

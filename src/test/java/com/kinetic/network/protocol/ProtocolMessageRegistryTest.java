@@ -9,6 +9,9 @@ import com.kinetic.proto.network.MetadataPrefixFragment;
 import com.kinetic.proto.network.MetadataPrefixRequest;
 import com.kinetic.proto.network.ModelChunkRequest;
 import com.kinetic.proto.network.MolangSyncEvent;
+import com.kinetic.proto.network.PlayDeadFrame;
+import com.kinetic.proto.network.PlayDeadRequest;
+import com.kinetic.proto.network.PlayDeadState;
 import com.kinetic.proto.network.PlayerStateReport;
 import com.kinetic.proto.network.PlayerStateUpdate;
 import com.kinetic.proto.network.ProjectileModelState;
@@ -120,7 +123,16 @@ class ProtocolMessageRegistryTest {
                         ProtocolLimits.MAX_MINECRAFT_STATE_BYTES),
                 row(27, MessageDirection.SERVER_TO_CLIENT,
                         VehicleModelState.class,
-                        ProtocolLimits.MAX_MINECRAFT_STATE_BYTES));
+                        ProtocolLimits.MAX_MINECRAFT_STATE_BYTES),
+                row(28, MessageDirection.CLIENT_TO_SERVER,
+                        PlayDeadRequest.class,
+                        ProtocolLimits.MAX_PLAY_DEAD_REQUEST_BYTES),
+                row(29, MessageDirection.SERVER_TO_CLIENT,
+                        PlayDeadState.class,
+                        ProtocolLimits.MAX_PLAY_DEAD_STATE_BYTES),
+                row(30, MessageDirection.SERVER_TO_CLIENT,
+                        PlayDeadFrame.class,
+                        ProtocolLimits.MAX_PLAY_DEAD_FRAME_BYTES));
 
         for (var row : expected) {
             var actual = ProtocolMessages.REGISTRY.find(row.id).orElseThrow();
@@ -129,7 +141,7 @@ class ProtocolMessageRegistryTest {
             assertEquals(row.maxEncodedBytes, actual.maxEncodedBytes());
             assertEquals(row.attachmentPolicy, actual.attachmentPolicy());
         }
-        assertEquals(24, ProtocolMessages.REGISTRY.messages().size());
+        assertEquals(27, ProtocolMessages.REGISTRY.messages().size());
     }
 
     @Test

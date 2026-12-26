@@ -8,6 +8,9 @@ public final class ProtocolLimits {
     public static final int MAX_MOLANG_EVENT_BYTES = 64 * 1024;
     public static final int MAX_MOLANG_SYNC_BYTES = 4 * 1024;
     public static final int MAX_SWING_HAND_BYTES = 256;
+    public static final int MAX_PLAY_DEAD_REQUEST_BYTES = 256;
+    public static final int MAX_PLAY_DEAD_STATE_BYTES = 256;
+    public static final int MAX_PLAY_DEAD_FRAME_BYTES = 4096;
     public static final int MAX_MINECRAFT_STATE_BYTES = 32 * 1024;
     public static final int MAX_ROAMING_VARIABLES = 64;
     public static final int MAX_ROAMING_VARIABLE_NAME_BYTES = 32;

@@ -23,7 +23,7 @@ import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
 /** 按服务端样本求值内置玩家动画，生成与可见动作对应的逐立方体命中形状。 */
-final class HitPoseFactory {
+public final class HitPoseFactory {
     interface GunAnimationProvider {
         @Nullable
         GunPose resolve(Player player, ProjectilePlayerHitQuery.SupportedPose pose,
@@ -84,7 +84,7 @@ final class HitPoseFactory {
         return animations != null && animations.has(animationName);
     }
 
-    static String modelFor(Player player) {
+    public static String modelFor(Player player) {
         long tick = player.level().getGameTime();
         ModelEntry cached = MODEL_CACHE.get(player);
         if (cached != null && cached.tick() == tick) {
@@ -121,7 +121,7 @@ final class HitPoseFactory {
         }
     }
 
-    static HitPoseSample live(Player player) {
+    public static HitPoseSample live(Player player) {
         var pose = ProjectilePlayerHitQuery.supportedPose(player);
         boolean moving = Math.abs(player.walkAnimation.speed()) > 0.05f;
         boolean sprinting = player.isSprinting();
@@ -163,6 +163,9 @@ final class HitPoseFactory {
 
     @Nullable
     static HitRig rigFor(Player player, HitPoseSample sample) {
+        if (sample.pose() == ProjectilePlayerHitQuery.SupportedPose.PLAY_DEAD) {
+            return PlayDeadHitRigProvider.rig(player, sample.tick());
+        }
         boolean outerLayer = PlayerHitboxLayer.outerSkin();
         long signature = signature(sample);
         CacheEntry entry = RIG_CACHE.get(player);
@@ -199,6 +202,31 @@ final class HitPoseFactory {
         return assets == null ? null : build(sample, new HitRigBuilder(assets.template()), assets);
     }
 
+    /**
+     * 抓取当前动画姿态的完整骨架世界矩阵，供服务端装死布娃娃初始化。只读取服务端可复算的
+     * 同一套动画（不含客户端骨骼），低频调用。
+     */
+    @Nullable
+    public static HitBonePose captureBonePose(HitPoseSample sample) {
+        PoseAssets assets = assets(sample.modelId(), false);
+        if (assets == null) {
+            return null;
+        }
+        var builder = new HitRigBuilder(assets.template());
+        HitRig rig = build(sample, builder, assets);
+        if (rig == null || !rig.isBuilt()) {
+            return null;
+        }
+        double[] current = builder.worldMatrices();
+        var restBuilder = new HitRigBuilder(assets.template());
+        restBuilder.reset();
+        HitRig restRig = restBuilder.rebuild();
+        if (!restRig.isBuilt()) {
+            return null;
+        }
+        return new HitBonePose(assets.template(), current, restBuilder.worldMatrices());
+    }
+
     @Nullable
     private static HitRig build(HitPoseSample sample, HitRigBuilder builder, PoseAssets assets) {
         if (assets == null) {
@@ -219,7 +247,7 @@ final class HitPoseFactory {
             case STANDING -> sample.moving() ? (sample.sprinting() ? "run" : "walk") : "idle";
             case ELYTRA -> "elytra_fly";
             case LADDER -> ladderAnimation(sample.velocity().y);
-            case UNSUPPORTED -> null;
+            case PLAY_DEAD, UNSUPPORTED -> null;
         };
         if (base == null || !main.has(base)) {
             return null;

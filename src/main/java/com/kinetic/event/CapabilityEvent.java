@@ -6,6 +6,8 @@ import com.kinetic.capability.AuthModelsCapabilityProvider;
 import com.kinetic.capability.ModelInfoCapability;
 import com.kinetic.capability.ModelInfoCapabilityProvider;
 import com.kinetic.capability.ModelInfoSyncAssembler;
+import com.kinetic.capability.PlayDeadCapability;
+import com.kinetic.capability.PlayDeadCapabilityProvider;
 import com.kinetic.capability.ProjectileModelInfoCapabilityProvider;
 import com.kinetic.capability.StarModelsCapability;
 import com.kinetic.capability.StarModelsCapabilityProvider;
@@ -43,6 +45,7 @@ public final class CapabilityEvent {
     private static final ResourceLocation VEHICLE_MODEL_INFO_CAP = new ResourceLocation(Kinetic.MOD_ID, "vehicle_model_id");
     private static final ResourceLocation AUTH_MODELS_CAP = new ResourceLocation(Kinetic.MOD_ID, "own_models");
     private static final ResourceLocation STAR_MODELS_CAP = new ResourceLocation(Kinetic.MOD_ID, "star_models");
+    private static final ResourceLocation PLAY_DEAD_CAP = new ResourceLocation(Kinetic.MOD_ID, "play_dead");
 
     @SubscribeEvent
     @SuppressWarnings("resource")
@@ -61,6 +64,11 @@ public final class CapabilityEvent {
             }
             if (!player.getCapability(StarModelsCapabilityProvider.STAR_MODELS_CAP).isPresent() && !event.getCapabilities().containsKey(STAR_MODELS_CAP)) {
                 event.addCapability(STAR_MODELS_CAP, new StarModelsCapabilityProvider());
+            }
+            if (!entity.level().isClientSide()
+                    && !player.getCapability(PlayDeadCapabilityProvider.PLAY_DEAD_CAP).isPresent()
+                    && !event.getCapabilities().containsKey(PLAY_DEAD_CAP)) {
+                event.addCapability(PLAY_DEAD_CAP, new PlayDeadCapabilityProvider());
             }
         } else if (entity instanceof Projectile) {
             if (!entity.level().isClientSide() && !entity.getCapability(ProjectileModelInfoCapabilityProvider.CAP).isPresent() && !event.getCapabilities().containsKey(PROJECTILE_MODEL_INFO_CAP)) {
@@ -83,15 +91,21 @@ public final class CapabilityEvent {
         LazyOptional<ModelInfoCapability> oldModelInfoCap = getModelInfoCap(event.getOriginal());
         LazyOptional<AuthModelsCapability> oldAuthModelsCap = getAuthModelsCap(event.getOriginal());
         LazyOptional<StarModelsCapability> oldStarModelsCap = getStarModelsCap(event.getOriginal());
+        LazyOptional<PlayDeadCapability> oldPlayDeadCap =
+                event.getOriginal().getCapability(PlayDeadCapabilityProvider.PLAY_DEAD_CAP);
         event.getOriginal().invalidateCaps();
 
         LazyOptional<ModelInfoCapability> newModelInfoCap = getModelInfoCap(event.getEntity());
         LazyOptional<AuthModelsCapability> newAuthModelsCap = getAuthModelsCap(event.getEntity());
         LazyOptional<StarModelsCapability> newStarModelsCap = getStarModelsCap(event.getEntity());
+        LazyOptional<PlayDeadCapability> newPlayDeadCap =
+                event.getEntity().getCapability(PlayDeadCapabilityProvider.PLAY_DEAD_CAP);
 
         newModelInfoCap.ifPresent((newModelInfo) -> oldModelInfoCap.ifPresent(newModelInfo::moveFrom));
         newAuthModelsCap.ifPresent((newAuthModels) -> oldAuthModelsCap.ifPresent(newAuthModels::copyFrom));
         newStarModelsCap.ifPresent((newStarModels) -> oldStarModelsCap.ifPresent(newStarModels::copyFrom));
+        newPlayDeadCap.ifPresent((newPlayDead) ->
+                oldPlayDeadCap.ifPresent(newPlayDead::copyPermissionFrom));
     }
 
     @SubscribeEvent

@@ -44,7 +44,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 项目正在从旧版“C++ 同时拥有模型业务、同步、加密和渲染”的深耦合架构迁移到“**Java 拥有业务与权威状态，native 只提供可替换计算能力**”。背景和迁移理由见[迁移概览](migration-overview.md)，运行职责见[架构总览](architecture/README.md)与[运行模型](architecture/runtime-model.md)。
 
-当前不是稳定替代品：格式 `0.1.0-unstable`、协议 `0.5.0-unstable`，公开结构和缓存布局未冻结；模型列表 GUI、第一人称、附着 layer、部分模组联动等旧能力尚未完整恢复。
+当前不是稳定替代品：格式 `0.1.0-unstable`、协议 `0.6.0-unstable`，公开结构和缓存布局未冻结；模型列表 GUI、第一人称、附着 layer、部分模组联动等旧能力尚未完整恢复。
 
 ### 1.1 当前工作区事实
 
@@ -209,7 +209,8 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 | ID | 类型 | 问题或边界 |
 |---|---|---|
-| N-01 | [缺口] | 协议 `0.5.0-unstable` 只接受同步构建，没有旧 wire reader；真实旧版本 peer 拒绝未形成机器可判定验收。 |
+| N-01 | [缺口] | 协议 `0.6.0-unstable` 只接受同步构建，没有旧 wire reader；真实旧版本 peer 拒绝未形成机器可判定验收。 |
+| N-10 | [缺口] | 玩家装死：服务端权威布娃娃/命中形状/行动锁已完成单元与 JVM 专用服务器自检；真实 Minecraft 客户端/GPU、键位、相机、装死时护甲/手持/披风图层、双端联机与网络延迟未验收；服务端需可选 Zarith 才能进入真实 Jolt 布娃娃；同时活跃会话上限为 8。 |
 | N-02 | [风险] | 真实 Forge 双端的 full/delta/resource/player-state、secondary-login 单 session、多人、重连、退出世界、no-channel、版本不匹配、迟到 fragment/state/entity/notice 组合未完整验证。unit/contract/thin host 不是 LAN frame oracle。 |
 | N-03 | [边界/风险] | 协议有意不提供 catalog revision、缺号检测或 resync；exact connection 能隔离重连前工作，但同一 active connection 内普通消息若发生残余乱序，较旧 collection view 是否可保留仍需实机确认。 |
 | N-04 | [缺口/清理] | preview/icon/cover 协议和浏览 GUI 已退役，但 `ServerAssetTransfers` presentation、`PreviewStore`、`ClientPreviewGenerator` 等内部实现仍在，部分仍由 bootstrap/client tick/export 使用；不能统称可安全删除的死代码，也不要重新启用旧协议 ID。 |
@@ -408,6 +409,11 @@ KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1 \
   ./gradlew runServer --offline \
   -I gradle/dev/local-repo-init.gradle -I gradle/dev/tacz-only.gradle --no-build-cache
 
+# 装死真实 Jolt 自检（no-collab/tacz-only 会剔除 libs；playdead.gradle 只把可选 Zarith 加回开发运行期）
+KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1 \
+  ./gradlew runServer --offline \
+  -I gradle/dev/local-repo-init.gradle -I gradle/dev/no-collab.gradle -I gradle/dev/playdead.gradle --no-build-cache
+
 # 构建（测试另行运行，不把 -x test 写成测试通过）
 ./gradlew build -x test --offline -I gradle/dev/local-repo-init.gradle --no-build-cache
 sha256sum build/libs/kinetic-3.0-dev-forge+mc1.20.1.jar
@@ -415,6 +421,7 @@ sha256sum build/libs/kinetic-3.0-dev-forge+mc1.20.1.jar
 # 文档
 python3 docs/tools/check_docs.py
 python3 docs/tools/check_complexity_relationships.py
+python3 docs/tools/check_proto_snapshot.py --source-root src/main/proto
 git diff --check
 ```
 

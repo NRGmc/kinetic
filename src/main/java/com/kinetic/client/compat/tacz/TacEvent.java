@@ -3,16 +3,30 @@ package com.kinetic.client.compat.tacz;
 import com.kinetic.Kinetic;
 import com.kinetic.capability.PlayerAnimatableCapabilityProvider;
 import com.kinetic.client.compat.touhoulittlemaid.client.TlmClientCompat;
+import com.kinetic.client.playerragdoll.ClientPlayDeadRagdolls;
 import com.tacz.guns.api.event.common.GunFireEvent;
 import com.tacz.guns.api.event.common.GunMeleeEvent;
 import com.tacz.guns.api.event.common.GunReloadEvent;
+import com.tacz.guns.api.event.common.GunShootEvent;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 
 public class TacEvent {
     @SubscribeEvent
+    public void onGunShootPre(GunShootEvent event) {
+        if (event.getShooter() instanceof net.minecraft.world.entity.player.Player
+                && ClientPlayDeadRagdolls.isLocalLocked()) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
     public void onGunShoot(GunFireEvent event) {
         if (!Kinetic.isAvailable()) {
+            return;
+        }
+        if (ClientPlayDeadRagdolls.isLocalLocked()) {
+            event.setCanceled(true);
             return;
         }
         LivingEntity shooter = event.getShooter();
@@ -28,6 +42,10 @@ public class TacEvent {
         if (!Kinetic.isAvailable()) {
             return;
         }
+        if (ClientPlayDeadRagdolls.isLocalLocked()) {
+            event.setCanceled(true);
+            return;
+        }
         LivingEntity shooter = event.getShooter();
         shooter.getCapability(PlayerAnimatableCapabilityProvider.CAP).ifPresent(cap -> {
             cap.setTacGunAnimationNeedReload(true);
@@ -38,6 +56,10 @@ public class TacEvent {
     @SubscribeEvent
     public void onGunShoot(GunReloadEvent event) {
         if (!Kinetic.isAvailable()) {
+            return;
+        }
+        if (ClientPlayDeadRagdolls.isLocalLocked()) {
+            event.setCanceled(true);
             return;
         }
         LivingEntity shooter = event.getEntity();

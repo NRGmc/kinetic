@@ -13,6 +13,8 @@ import com.kinetic.network.protocol.ProtocolMessages;
 import com.kinetic.proto.network.EmitMolangSync;
 import com.kinetic.proto.network.EntityAnimationActionRequest;
 import com.kinetic.proto.network.Hand;
+import com.kinetic.proto.network.PlayDeadAction;
+import com.kinetic.proto.network.PlayDeadRequest;
 import com.kinetic.proto.network.RouletteAnimationSelection;
 import com.kinetic.proto.network.SelectModelRequest;
 import com.kinetic.proto.network.StarredModelOperation;
@@ -223,6 +225,14 @@ public final class ClientProtocolGateway {
     public static void swingHand(InteractionHand hand) {
         send(ProtocolMessages.SWING_HAND_REQUEST_ID, SwingHandRequest.newBuilder()
                 .setHand(hand == InteractionHand.MAIN_HAND ? Hand.HAND_MAIN : Hand.HAND_OFF)
+                .build());
+    }
+
+    /** 请求装死；服务端按绝对进入/退出意图校验，不信任客户端状态。 */
+    public static void requestPlayDead(boolean enter) {
+        send(ProtocolMessages.PLAY_DEAD_REQUEST_ID, PlayDeadRequest.newBuilder()
+                .setAction(enter ? PlayDeadAction.PLAY_DEAD_ACTION_ENTER
+                        : PlayDeadAction.PLAY_DEAD_ACTION_EXIT)
                 .build());
     }
 

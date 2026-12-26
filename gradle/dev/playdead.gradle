@@ -1,0 +1,13 @@
+// 装死物理自检：no-collab/tacz-only 会剔除所有 libs 组依赖；这里用一个独立本地仓库
+// 把可选 Zarith 加入 modRuntimeOnly，让 ModDevGradle 走与正常运行期相同的 SRG 重映射。
+// 只作用于开发运行时，不进入发布 JAR，也不改变 KINETIC 对 Zarith 的可选依赖。
+allprojects {
+    afterEvaluate {
+        if (configurations.findByName('modRuntimeOnly') != null) {
+            repositories {
+                flatDir { dirs rootProject.file('libs') }
+            }
+            dependencies.add('modRuntimeOnly', 'local:zarith-forge-1.20.1:0.4.0')
+        }
+    }
+}

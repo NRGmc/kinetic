@@ -66,6 +66,7 @@ public final class ServerSelfTest {
                 failed += nearestTargetChecks(server);
                 failed += crowdScenarioCheck(server);
                 failed += rideChecks(level);
+                failed += playDeadChecks(server);
                 failed += syncChecks(server);
                 failed += gd656PeekChecks(server);
                 failed += taczChecks(server);
@@ -611,6 +612,233 @@ public final class ServerSelfTest {
             failed++;
         }
         return failed;
+    }
+
+    /** 装死：默认权限、真实服务端 Jolt、冷却、命中形状、伤害/击退与撤权恢复。 */
+    private static int playDeadChecks(MinecraftServer server) {
+        int failed = 0;
+        ServerLevel level = server.getLevel(Level.OVERWORLD);
+        if (level == null) {
+            return check("装死：需要 overworld", false);
+        }
+        var pos = new net.minecraft.core.BlockPos(20, 99, 20);
+        var oldBlock = level.getBlockState(pos);
+        VulnerableFakePlayer player = null;
+        Pig target = null;
+        try {
+            level.setBlock(pos, net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(), 3);
+            player = new VulnerableFakePlayer(level, new com.mojang.authlib.GameProfile(
+                    java.util.UUID.randomUUID(), "PlayDeadTarget"));
+            player.setGameMode(net.minecraft.world.level.GameType.SURVIVAL);
+            player.moveTo(20.5, 100.0, 20.5, 17.0f, 8.0f);
+            player.setYBodyRot(17.0f);
+            player.setYHeadRot(17.0f);
+            player.setOnGround(true);
+            player.setHealth(player.getMaxHealth());
+            level.addFreshEntity(player);
+            long now = level.getGameTime();
+
+            failed += check("装死：默认不允许", !com.kinetic.playdead.PlayDeadService.isAllowed(player));
+            com.kinetic.playdead.PlayDeadService.requestAt(player, true, now);
+            failed += check("装死：未授权请求不能改变状态",
+                    com.kinetic.playdead.PlayDeadService.phase(player)
+                            == com.kinetic.capability.PlayDeadCapability.Phase.ALIVE);
+            failed += check("装死：指令授权生效",
+                    com.kinetic.playdead.PlayDeadService.setAllowed(player, true)
+                            && com.kinetic.playdead.PlayDeadService.isAllowed(player));
+
+            var cap = player.getCapability(com.kinetic.capability.PlayDeadCapabilityProvider.PLAY_DEAD_CAP)
+                    .resolve().orElseThrow();
+            var saved = cap.serializeNBT();
+            failed += check("装死：权限写入 NBT 且阶段不持久化",
+                    saved.getBoolean("allowed") && !saved.contains("phase"));
+
+            if (!com.kinetic.playdead.PlayDeadEngine.available()) {
+                log("装死：服务端未安装 Zarith，跳过真实 Jolt 物理/起身断言（权限与默认拒绝已检查）");
+                com.kinetic.playdead.PlayDeadService.setAllowed(player, false);
+                return failed;
+            }
+
+            com.kinetic.playdead.PlayDeadService.requestAt(player, true, now);
+            boolean entered = com.kinetic.playdead.PlayDeadService.phase(player)
+                    == com.kinetic.capability.PlayDeadCapability.Phase.RAGDOLL;
+            failed += check("装死：Zarith 可用时真实 Jolt 会话能进入", entered);
+            if (!entered) {
+                return failed + 1;
+            }
+            failed += check("装死：存活玩家仍是 alive", player.isAlive() && !player.isDeadOrDying());
+            failed += check("装死：命中分类为 PLAY_DEAD",
+                    com.kinetic.hitbox.ProjectilePlayerHitQuery.supportedPose(player)
+                            == com.kinetic.hitbox.ProjectilePlayerHitQuery.SupportedPose.PLAY_DEAD);
+
+            com.kinetic.playdead.PlayDeadService.requestAt(player, false, now + 1);
+            failed += check("装死：进入冷却内不能立即起身",
+                    com.kinetic.playdead.PlayDeadService.phase(player)
+                            == com.kinetic.capability.PlayDeadCapability.Phase.RAGDOLL);
+            com.kinetic.playdead.PlayDeadService.requestAt(player, true, now + 1);
+            failed += check("装死：重复进入请求幂等",
+                    com.kinetic.playdead.PlayDeadService.phase(player)
+                            == com.kinetic.capability.PlayDeadCapability.Phase.RAGDOLL);
+
+            for (int i = 0; i < 150; i++) {
+                player.tickCount++;
+                com.kinetic.playdead.PlayDeadService.onPlayerTick(
+                        new net.minecraftforge.event.TickEvent.PlayerTickEvent(
+                                net.minecraftforge.event.TickEvent.Phase.START, player));
+                player.travel(net.minecraft.world.phys.Vec3.ZERO);
+            }
+            var liveRig = com.kinetic.playdead.PlayDeadService.rigAt(player, now + 1000);
+            failed += check("装死：静止后仍提供 15 刚体命中盒（不回退 AABB）",
+                    liveRig != null && liveRig.boxCount() == 15);
+            if (liveRig != null) {
+                failed += check("装死：布娃娃高度已低于站立模型",
+                        liveRig.maxY() < 1.25 && liveRig.maxY() > 0.0);
+                boolean outside = false;
+                for (int i = 0; i < liveRig.boxCount(); i++) {
+                    outside |= Math.abs(liveRig.boxCenterX(i)) > 0.35
+                            || Math.abs(liveRig.boxCenterZ(i)) > 0.35;
+                }
+                failed += check("装死：四肢/躯干延伸到原版 AABB 外", outside);
+
+                var sample = com.kinetic.hitbox.HitPoseFactory.live(player);
+                failed += check("装死：实时样本仍是 PLAY_DEAD",
+                        sample.pose() == com.kinetic.hitbox.ProjectilePlayerHitQuery.SupportedPose.PLAY_DEAD);
+                int body = 0;
+                double[] local = {liveRig.boxCenterX(body), liveRig.boxCenterY(body),
+                        liveRig.boxCenterZ(body)};
+                var start = playDeadWorldPoint(sample.position(), sample.renderYaw(),
+                        local[0], local[1] + 2.0, local[2]);
+                var end = playDeadWorldPoint(sample.position(), sample.renderYaw(),
+                        local[0], local[1] - 2.0, local[2]);
+                var hit = com.kinetic.hitbox.ProjectilePlayerHitQuery.raycastSample(
+                        player, sample, sample.position(), start, end, 0.0, true);
+                failed += check("装死：共享投射物窄相能命中服务端刚体", hit != null);
+            }
+
+            float health = player.getHealth();
+            player.resetDamageCooldown();
+            boolean hurt = player.hurt(player.damageSources().generic(), 2.0f);
+            failed += check("装死：普通伤害不被行动锁取消", hurt && player.getHealth() < health);
+
+            double oldX = player.getX();
+            double oldZ = player.getZ();
+            player.knockback(0.4, 0.0, -1.0);
+            player.hurtMarked = true;
+            player.travel(net.minecraft.world.phys.Vec3.ZERO);
+            failed += check("装死：击退仍推动实体且不清零外部速度",
+                    Math.abs(player.getX() - oldX) + Math.abs(player.getZ() - oldZ) > 1.0e-5);
+
+            player.resetDamageCooldown();
+            health = player.getHealth();
+            // 直接触发原版摔落结算（Entity.move/checkFallDamage 的终点），确认行动锁
+            // 没有取消 LivingFallEvent/LivingAttackEvent 或改掉摔落伤害来源。
+            player.causeFallDamage(5.0f, 1.0f, player.damageSources().fall());
+            failed += check("装死：落地/摔落伤害链仍执行", player.getHealth() < health);
+
+            target = EntityType.PIG.create(level);
+            target.moveTo(player.getX() + 1.0, player.getY(), player.getZ());
+            level.addFreshEntity(target);
+            float pigHealth = target.getHealth();
+            var attackEvent = new net.minecraftforge.event.entity.player.AttackEntityEvent(player, target);
+            boolean attackCancelled = net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(attackEvent);
+            failed += check("装死：AttackEntityEvent 被服务端取消", attackCancelled);
+            player.attack(target);
+            failed += check("装死：服务端近战攻击被取消", target.getHealth() == pigHealth);
+
+            player.setItemInHand(net.minecraft.world.InteractionHand.MAIN_HAND,
+                    new net.minecraft.world.item.ItemStack(net.minecraft.world.item.Items.BOW));
+            player.startUsingItem(net.minecraft.world.InteractionHand.MAIN_HAND);
+            failed += check("装死：开始使用物品被服务端取消", !player.isUsingItem());
+
+            double lockedX = player.getX();
+            float lockedYaw = com.kinetic.playdead.PlayDeadService.lockedYaw(player);
+            player.connection.handleMovePlayer(new net.minecraft.network.protocol.game.ServerboundMovePlayerPacket.PosRot(
+                    lockedX + 0.5, player.getY(), player.getZ(), lockedYaw + 40.0f, 70.0f, true));
+            failed += check("装死：移动包不能位移或转视角",
+                    Math.abs(player.getX() - lockedX) < 1.0e-6
+                            && Math.abs(player.getYRot() - lockedYaw) < 1.0e-6);
+
+            com.kinetic.playdead.PlayDeadService.setAllowed(player, false);
+            failed += check("装死：撤销权限立即进入自动起身（绕过切换冷却）",
+                    com.kinetic.playdead.PlayDeadService.phase(player)
+                            == com.kinetic.capability.PlayDeadCapability.Phase.RECOVERING);
+            for (int i = 0; i < com.kinetic.playdead.PlayDeadService.RECOVERY_TICKS; i++) {
+                player.tickCount++;
+                com.kinetic.playdead.PlayDeadService.onPlayerTick(
+                        new net.minecraftforge.event.TickEvent.PlayerTickEvent(
+                                net.minecraftforge.event.TickEvent.Phase.START, player));
+            }
+            failed += check("装死：撤权恢复结束后回到 ALIVE",
+                    com.kinetic.playdead.PlayDeadService.phase(player)
+                            == com.kinetic.capability.PlayDeadCapability.Phase.ALIVE);
+            failed += check("装死：起身完成后动作锁解除", !com.kinetic.playdead.PlayDeadService.isLocked(player));
+
+            player.setPos(20.5, 100.0, 20.5);
+            player.setOnGround(true);
+            player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            com.kinetic.playdead.PlayDeadService.setAllowed(player, true);
+            com.kinetic.playdead.PlayDeadService.requestAt(player, true, now + 1000);
+            failed += check("装死：恢复冷却后允许再次进入",
+                    com.kinetic.playdead.PlayDeadService.phase(player)
+                            == com.kinetic.capability.PlayDeadCapability.Phase.RAGDOLL);
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                    new net.minecraftforge.event.entity.living.LivingDeathEvent(
+                            player, player.damageSources().generic()));
+            failed += check("装死：真实死亡清理状态且不回写死亡状态",
+                    com.kinetic.playdead.PlayDeadService.phase(player)
+                            == com.kinetic.capability.PlayDeadCapability.Phase.ALIVE);
+        } catch (Throwable failure) {
+            log("装死自检异常：" + failure);
+            failure.printStackTrace();
+            failed++;
+        } finally {
+            if (player != null) {
+                com.kinetic.playdead.PlayDeadService.setAllowed(player, false);
+                retire(player);
+            }
+            if (target != null) {
+                retire(target);
+            }
+            level.setBlock(pos, oldBlock, 3);
+        }
+        return failed;
+    }
+
+    private static net.minecraft.world.phys.Vec3 playDeadWorldPoint(
+            net.minecraft.world.phys.Vec3 origin, float yaw,
+            double x, double y, double z) {
+        double angle = Math.toRadians(180.0 - yaw);
+        double cos = Math.cos(angle);
+        double sin = Math.sin(angle);
+        return new net.minecraft.world.phys.Vec3(
+                origin.x + cos * x + sin * z,
+                origin.y + y + 0.01,
+                origin.z - sin * x + cos * z);
+    }
+
+    /** FakePlayer 默认对所有伤害无敌；本夹具只取消这一条，不改其他服务端逻辑。 */
+    private static final class VulnerableFakePlayer extends net.minecraftforge.common.util.FakePlayer {
+        private VulnerableFakePlayer(ServerLevel level, com.mojang.authlib.GameProfile profile) {
+            super(level, profile);
+        }
+
+        @Override
+        public boolean isInvulnerableTo(net.minecraft.world.damagesource.DamageSource source) {
+            return false;
+        }
+
+        private void resetDamageCooldown() {
+            // FakePlayer.tick() 是空实现：原版 ServerPlayer 的出生无敌时间不会自然衰减。
+            try {
+                var field = net.minecraftforge.fml.util.ObfuscationReflectionHelper.findField(
+                        net.minecraft.server.level.ServerPlayer.class, "spawnInvulnerableTime");
+                field.setInt(this, 0);
+            } catch (ReflectiveOperationException failure) {
+                throw new IllegalStateException(failure);
+            }
+            this.invulnerableTime = 0;
+            this.lastHurt = 0.0f;
+        }
     }
 
     /**

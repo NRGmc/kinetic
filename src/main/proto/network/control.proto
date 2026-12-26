@@ -60,3 +60,35 @@ enum Hand {
   HAND_MAIN = 1;
   HAND_OFF = 2;
 }
+
+enum PlayDeadAction {
+  PLAY_DEAD_ACTION_UNSPECIFIED = 0;
+  PLAY_DEAD_ACTION_ENTER = 1;
+  PLAY_DEAD_ACTION_EXIT = 2;
+}
+
+enum PlayDeadPhase {
+  PLAY_DEAD_PHASE_ALIVE = 0;
+  PLAY_DEAD_PHASE_RAGDOLL = 1;
+  PLAY_DEAD_PHASE_RECOVERING = 2;
+}
+
+message PlayDeadRequest {
+  PlayDeadAction action = 1;
+}
+
+message PlayDeadState {
+  EntityRef subject = 1;
+  PlayDeadPhase phase = 2;
+}
+
+message PlayDeadFrame {
+  EntityRef subject = 1;
+  uint64 server_tick = 2;
+  float body_yaw = 3;
+  bool initial = 4;
+  repeated float positions = 5;
+  repeated float rotations = 6;
+  repeated float captured_global = 7;
+  repeated float captured_local = 8;
+}

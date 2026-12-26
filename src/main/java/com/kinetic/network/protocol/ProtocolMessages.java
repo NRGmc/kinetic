@@ -11,6 +11,9 @@ import com.kinetic.proto.network.ModelChunkRequest;
 import com.kinetic.proto.network.MolangSyncEvent;
 import com.kinetic.proto.network.PlayerStateReport;
 import com.kinetic.proto.network.PlayerStateUpdate;
+import com.kinetic.proto.network.PlayDeadFrame;
+import com.kinetic.proto.network.PlayDeadRequest;
+import com.kinetic.proto.network.PlayDeadState;
 import com.kinetic.proto.network.ProjectileModelState;
 import com.kinetic.proto.network.ResourceTransferCancel;
 import com.kinetic.proto.network.ResourceTransferFailure;
@@ -61,6 +64,9 @@ public final class ProtocolMessages {
     public static final int SWING_HAND_REQUEST_ID = 25;
     public static final int PROJECTILE_MODEL_STATE_ID = 26;
     public static final int VEHICLE_MODEL_STATE_ID = 27;
+    public static final int PLAY_DEAD_REQUEST_ID = 28;
+    public static final int PLAY_DEAD_STATE_ID = 29;
+    public static final int PLAY_DEAD_FRAME_ID = 30;
 
     // Handler lambdas defer mixed-side target-class resolution until direction validation;
     // direct method references make the JVM resolve client-only types on dedicated servers.
@@ -159,6 +165,18 @@ public final class ProtocolMessages {
                     VehicleModelState.class, ProtocolLimits.MAX_MINECRAFT_STATE_BYTES,
                     VehicleModelState::parseFrom,
                     ProtocolHandlers.deferredMessage("com.kinetic.network.forge.ClientMinecraftStateHandler", "handleVehicle")))
+            .add(proto(PLAY_DEAD_REQUEST_ID, MessageDirection.CLIENT_TO_SERVER,
+                    PlayDeadRequest.class, ProtocolLimits.MAX_PLAY_DEAD_REQUEST_BYTES,
+                    PlayDeadRequest::parseFrom,
+                    ProtocolHandlers.deferredMessage("com.kinetic.network.forge.PlayDeadHandler", "handleRequest")))
+            .add(proto(PLAY_DEAD_STATE_ID, MessageDirection.SERVER_TO_CLIENT,
+                    PlayDeadState.class, ProtocolLimits.MAX_PLAY_DEAD_STATE_BYTES,
+                    PlayDeadState::parseFrom,
+                    ProtocolHandlers.deferredMessage("com.kinetic.network.forge.ClientPlayDeadHandler", "handleState")))
+            .add(proto(PLAY_DEAD_FRAME_ID, MessageDirection.SERVER_TO_CLIENT,
+                    PlayDeadFrame.class, ProtocolLimits.MAX_PLAY_DEAD_FRAME_BYTES,
+                    PlayDeadFrame::parseFrom,
+                    ProtocolHandlers.deferredMessage("com.kinetic.network.forge.ClientPlayDeadHandler", "handleFrame")))
             .build();
 
     private ProtocolMessages() {

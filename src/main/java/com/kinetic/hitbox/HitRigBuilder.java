@@ -35,6 +35,11 @@ public final class HitRigBuilder {
         return template;
     }
 
+    /** 复制当前所有骨骼的世界矩阵；只供低频的快照/装死布娃娃初始化使用。 */
+    public double[] worldMatrices() {
+        return world.clone();
+    }
+
     /**
      * 取得**同一份**由本构建器拥有、会被后续 {@link #rebuild()} 原地覆盖的结果对象。
      *

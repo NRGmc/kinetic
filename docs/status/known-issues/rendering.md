@@ -93,3 +93,10 @@
 Native renderer 尚未形成可作为支持声明依据的自动化回归与视觉验收闭环。
 
 在声明支持前，Minecraft 运行验证至少应覆盖：`level` entity 同帧多 pass、`inventory` / `paperDoll` context 的 mutable 输出、本地第一人称 `irisShadow`、模型热切换、`VertexConsumer` fallback、透明与 PBR、非均匀缩放及各 locator layer。还应验证 locator mapping 始终读取对应 native `ModelState` 的当前 pose，且旧 Java view 不跨越 Extract 或 close 使用。Packed normal 的编解码约定见[顶点输出](../../architecture/rendering/vertex-output.md)，约定匹配不能替代 fallback 与 direct 的完整视觉等价验收。视觉验收应比较 Vanilla、Iris 与 Blockbench 基准，并区分几何语义偏差和 shader / 光照环境差异。
+
+## 玩家装死
+
+- 装死是服务端权威玩法例外，权限/阶段/刚体由 [PlayDeadService] 持有；需要服务端安装可选 Zarith，未安装时拒绝进入并保留站立命中盒。
+- 客户端只接收服务端刚体帧渲染，不跑第二套物理；装死期间不显示护甲、手持物、披风等活体图层，本地相机仍按活体眼高，真实客户端观感/键位/网络延迟未验收。
+- 服务端每个装死会话使用独立 Jolt 世界，单会话以 20 Hz 步进、刚体睡眠后停止步进；同时活跃上限为 8，达到上限时拒绝进入，仍可能增加高并发 MSPT。客户端刚体广播是 best-effort，后加入观察者靠 `StartTracking` 补发首帧；真实双端时序未验收。
+- 位置锁通过替换移动包保留传送握手和摔落结算；真实客户端预测、爆炸击退回弹与高延迟下的视觉一致性仍需实机确认。

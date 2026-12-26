@@ -54,3 +54,7 @@ TaCZ 不使用 `ProjectileUtil`，而是有自己的 `EntityUtil.getHitResult` �
 ## 验收证据
 
 服务端 `ServerSelfTest.edgeGapChecks` 覆盖实体箱内但模型外的缝隙、`inflate`、正中命中、不同朝向、头顶超出物理 AABB、最近候选、蹲伏模型命中和 `PlayerHitPoseClock` 三 tick 推进。`proneChecks` 断言卧姿头端命中 `HEAD`、脚端命中 `BODY`，并独立确认目标确实进入候选集且射线不与物理 AABB 相交。`crowdScenarioCheck` 在 64 个目标、8 条射线下测量实际 `ProjectileUtil` 调用路径。`edgeGapChecks` 还验证鞘翅与爬梯模型在 vanilla AABB 外命中、梯子 `FACING` 覆盖 `renderYaw` 而保留 `bodyYaw`；`HitPoseFactoryTest` / `ProjectilePlayerHitQueryTest` / `PlayerElytraPoseTrackerTest` 覆盖站姿/蹲伏/卧姿/鞘翅/爬梯、头部最终旋转、胸段侧弯、四向身体朝向、移动卧姿、鞘翅翼角/弹簧/循环时间、爬梯三态/循环、renderYaw 与 bodyYaw 分离、守卫盒、渲染偏移、内层/外层皮肤边界切换、未知模型拒绝、PLAY_ONCE 夹帧以及 TaCZ 枪械频道选择；当前无 TaCZ 专用服务器自检为 `TOTAL=94 FAIL=0`，TaCZ 专用自检为 `TOTAL=431 FAIL=0`。几何和变换细节见[玩家受击箱实验计划](../../future/hit-shape.md)，当前运行结果见[支持状态](../../status/support-and-verification.md)。
+
+## 装死（PLAY_DEAD）
+
+装死玩家仍 `isAlive()`，由服务端 `PlayDeadCapability` 阶段（`RAGDOLL`/`RECOVERING`）分类为 `PLAY_DEAD`。命中形状不再由动画求值，而是 `PlayDeadService` 广播的 15 个服务端 Jolt 刚体直接写出的 OBB（`RagdollHitRig`；头刚体 HEAD，其余 BODY）。实时查询、TaCZ 延迟历史、LR 与通用 `ProjectileUtil` 共用同一查询层；静止后 `rigAt` 保留最后一份权威快照，不回退 AABB。GD656Peek 侧倾在装死期间被忽略，TaCZ 枪械动画不叠加；模型范围仍只有内置 Steve/Alex。候选搜索 `MODEL_SEARCH_MARGIN` 从 0.75 提升到 1.5 格以覆盖躺姿越界。产品边界见[play-dead 决策](../../product-decisions/decisions/play-dead.md)。

@@ -110,6 +110,7 @@ public final class PlayerHitPoseClock {
             case STANDING -> moving ? (sprinting ? "run" : "walk") : "idle";
             case ELYTRA -> "elytra_fly";
             case LADDER -> ladderBase(ladderDirection);
+            case PLAY_DEAD -> "play_dead";
             case UNSUPPORTED -> "unsupported";
         };
         return pose.ordinal() + ":" + base;

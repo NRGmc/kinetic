@@ -1,6 +1,8 @@
 package com.kinetic.hitbox;
 
 import com.kinetic.model.catalog.builtin.BuiltinModelIndex;
+import com.kinetic.capability.PlayDeadCapability;
+import com.kinetic.capability.PlayDeadCapabilityProvider;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.Pose;
 import net.minecraft.world.entity.player.Player;
@@ -22,7 +24,8 @@ public final class ProjectilePlayerHitQuery {
         CROUCHING,
         PRONE,
         ELYTRA,
-        LADDER
+        LADDER,
+        PLAY_DEAD
     }
 
     /** 可随调用直接丢弃的形状求值失败；调用方应回退到本条投射物自己的原版 AABB 路径。 */
@@ -52,7 +55,7 @@ public final class ProjectilePlayerHitQuery {
      * 候选盒通常只按原版 AABB 膨胀 1 格。粗筛再加这一点余量；只有真正的玩家模型命中
      * 才会进入结果，非玩家与不支持姿态仍严格限制在原搜索盒内。
      */
-    public static final double MODEL_SEARCH_MARGIN = 0.75D;
+    public static final double MODEL_SEARCH_MARGIN = 1.5D;
 
     public static AABB expandSearchForModel(AABB box) {
         return box.inflate(MODEL_SEARCH_MARGIN);
@@ -176,6 +179,10 @@ public final class ProjectilePlayerHitQuery {
                 || player.getPose() == Pose.SLEEPING) {
             return SupportedPose.UNSUPPORTED;
         }
+        if (player.getCapability(PlayDeadCapabilityProvider.PLAY_DEAD_CAP).resolve()
+                .map(PlayDeadCapability::isActive).orElse(false)) {
+            return SupportedPose.PLAY_DEAD;
+        }
         // 与客户端 AnimationRegister 同处 HIGHEST 的顺序一致：swim > climb > climbing > ladder_*。
         // 先拿到 onClimbable，因为它是后续 ladder_* 的共同前提；同时它会刷新 lastClimbablePos。
         boolean climbable = player.onClimbable();
@@ -247,7 +254,8 @@ public final class ProjectilePlayerHitQuery {
             // 资源或表达式不可用时交给调用方回退本条候选的原版 AABB；不能用静态 Steve 顶替。
             throw new ShapeUnavailableException();
         }
-        Gd656PeekCompat.Lean lean = Gd656PeekCompat.activeLean(player);
+        Gd656PeekCompat.Lean lean = pose == SupportedPose.PLAY_DEAD ? null
+                : Gd656PeekCompat.activeLean(player);
         return raycastWithRig(animated, pose, sample.bodyYaw(), sample.renderYaw(), sample.position(),
                 start, end, inflate, recordProbe, false, lean, guard);
     }
@@ -272,7 +280,9 @@ public final class ProjectilePlayerHitQuery {
             return null;
         }
         return raycastWithRig(animated, sample.pose(), sample.bodyYaw(), sample.renderYaw(), origin,
-                start, end, inflate, recordProbe, false, Gd656PeekCompat.activeLean(player), guard);
+                start, end, inflate, recordProbe, false,
+                sample.pose() == SupportedPose.PLAY_DEAD ? null
+                        : Gd656PeekCompat.activeLean(player), guard);
     }
 
     static HitRig raycastWithRig(HitRig hitRig, SupportedPose pose, float bodyYaw,

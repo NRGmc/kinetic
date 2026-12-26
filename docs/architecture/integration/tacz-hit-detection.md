@@ -140,3 +140,7 @@ python3 analysis/hitbox/make_elytra_ladder_gifs.py --actions elytra ladder
 ## 版本边界
 
 TaCZ 内部类与注入点随版本变化。后续若扩大适配范围，必须针对构建实际固定的 `1.2.0-hotfix` 构件核对构造器、候选收集、历史样本、命中点、headshot 与伤害循环，并在缺少 TaCZ 时验证 Mixin 不加载和回退；只通过另一 TaCZ 版本的编译或离线检查不能证明兼容。构建把 TaCZ 作为可选依赖，不打包其类；Zarith/Jolt 由 Ragdollified 侧另行提供，与 TaCZ 命中链独立。
+
+## 装死目标与行动锁
+
+装死玩家仍可能被 TaCZ 单/多目标与延迟模式命中；其 `PLAY_DEAD` 样本使用服务端 15 刚体 OBB，TaCZ 延迟样本按 tick 查询 `PlayDeadService.rigAt`，静止后仍取最后权威姿态。装死期间服务端取消非 `kinetic` 的 C2S 自定义负载（含 `tacz:network`），客户端取消本地 TaCZ 开火/换弹/近战事件；已预约的近战与换弹 tick 由可选服务器 mixin 暂停。伤害/击退仍走原版 `hurt`/`KnockBack`，不取消 TaCZ 弹道。详见[ragdoll](ragdoll.md#玩家装死服务端权威独立于死亡)与[play-dead 决策](../../product-decisions/decisions/play-dead.md)。

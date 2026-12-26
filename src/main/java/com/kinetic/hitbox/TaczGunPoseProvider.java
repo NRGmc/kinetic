@@ -26,6 +26,9 @@ public final class TaczGunPoseProvider {
     private static HitPoseFactory.GunPose resolve(Player player,
                                                    ProjectilePlayerHitQuery.SupportedPose pose,
                                                    boolean moving, boolean sprinting) {
+        if (pose == ProjectilePlayerHitQuery.SupportedPose.PLAY_DEAD) {
+            return null;
+        }
         var stack = player.getMainHandItem();
         IGun gun = IGun.getIGunOrNull(stack);
         if (gun == null) {

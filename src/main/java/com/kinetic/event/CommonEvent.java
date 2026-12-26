@@ -3,10 +3,12 @@ package com.kinetic.event;
 import com.kinetic.Kinetic;
 import com.kinetic.capability.AuthModelsCapability;
 import com.kinetic.capability.ModelInfoCapability;
+import com.kinetic.capability.PlayDeadCapability;
 import com.kinetic.capability.ProjectileModelInfoCapability;
 import com.kinetic.capability.StarModelsCapability;
 import com.kinetic.capability.VehicleModelInfoCapability;
 import com.kinetic.network.compat.TlmServerHooks;
+import com.kinetic.playdead.PlayDeadService;
 import com.kinetic.model.ModelRuntime;
 import com.kinetic.network.NetworkHandler;
 import net.minecraftforge.common.capabilities.RegisterCapabilitiesEvent;
@@ -27,6 +29,7 @@ public final class CommonEvent {
             ModelRuntime.initialize();
             NetworkHandler.init();
             TlmServerHooks.install();
+            PlayDeadService.install();
         });
     }
 
@@ -40,6 +43,7 @@ public final class CommonEvent {
         event.register(VehicleModelInfoCapability.class);
         event.register(AuthModelsCapability.class);
         event.register(StarModelsCapability.class);
+        event.register(PlayDeadCapability.class);
     }
 
 }

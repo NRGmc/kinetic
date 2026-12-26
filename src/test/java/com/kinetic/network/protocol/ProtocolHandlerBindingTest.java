@@ -38,7 +38,10 @@ class ProtocolHandlerBindingTest {
                 binding(24, "ClientControlHandler", "handleMolangSync", false),
                 binding(25, "ControlHandler", "handleSwingHand", false),
                 binding(26, "ClientMinecraftStateHandler", "handleProjectile", false),
-                binding(27, "ClientMinecraftStateHandler", "handleVehicle", false));
+                binding(27, "ClientMinecraftStateHandler", "handleVehicle", false),
+                binding(28, "PlayDeadHandler", "handleRequest", false),
+                binding(29, "ClientPlayDeadHandler", "handleState", false),
+                binding(30, "ClientPlayDeadHandler", "handleFrame", false));
 
         assertEquals(ProtocolMessages.REGISTRY.messages().size(), expected.size());
         for (var binding : expected) {

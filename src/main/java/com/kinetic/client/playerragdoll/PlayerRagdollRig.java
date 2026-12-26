@@ -145,6 +145,19 @@ public final class PlayerRagdollRig {
     }
 
     /**
+     * 服务端没有客户端 {@code AnimatedGeoModel}，由命中骨架的骨骼枢轴直接给出关节锚点。
+     * 布娃娃物理只用这里的三组 anchor，不依赖客户端对象。
+     */
+    public static Resolved anchorsOnly(float[] ax, float[] ay, float[] az) {
+        if (ax.length != BODY_COUNT || ay.length != BODY_COUNT || az.length != BODY_COUNT) {
+            throw new IllegalArgumentException("anchor length");
+        }
+        int[] bone = new int[BODY_COUNT];
+        java.util.Arrays.fill(bone, -1);
+        return new Resolved(bone, ax, ay, az);
+    }
+
+    /**
      * 在给定模型上解析本表；任一段的骨骼缺失即返回 {@code null}。
      */
     @Nullable

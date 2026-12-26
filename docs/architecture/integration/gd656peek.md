@@ -62,3 +62,7 @@ KINETIC 的 `ReplacePlayerRenderEvent` 注册在 `EventPriority.LOWEST`，保证
 - 用 `HitPoseFactory` 的真实 `2_steve` 站立形状验证四个 yaw、左右 30° 的头部在侧倾后仍可命中 `HEAD`，且同一射线在 yaw 0 的直立形状上落空。
 
 专用服务器自检仅在检测到 `PeekServerRuntime` 类时追加一条服务端运行态检查：临时构造该版本的 `ServerPeekState` 并将 `currentAngleDeg` 设为 `-15°`，由 `Gd656PeekCompat.activeLean` 实际读回并断言角度；这覆盖 getter 解析和按玩家取状态两层，而不只是类名存在。没有该模组时跳过，不改变无 TaCZ/无 GD656Peek 的基线。当前 TaCZ 基线为 `TOTAL=431`；GD656Peek 本次未复跑（历史记录不能替代当前基线），无 TaCZ 基线为 `TOTAL=94`；安装 GD656Peek 的临时验证记录见 [验证台账](../../status/verification-ledger.md)。本轮新增的 `Gd656PeekCompat.forwardLeanVector` 由 `ProjectilePlayerHitQueryTest` 验证了侧倾下 `+0.01` 与蹲伏 `-0.125` 的顺序。
+
+## 装死目标
+
+装死期间 GD656Peek 的侧倾矩阵被忽略，`PLAY_DEAD` 形状直接使用服务端布娃娃刚体 OBB；不能把探头侧移叠加到布娃娃命中盒上。详见[ragdoll](ragdoll.md#玩家装死服务端权威独立于死亡)。

@@ -1,6 +1,6 @@
 # 当前网络协议
 
-当前应用与 Forge transport version 均为 `0.5.0-unstable`。全部消息使用统一的 `kinetic.network` Proto package；入口为 [model session](proto/network/model_session.proto)、[common](proto/network/common.proto)、[player state](proto/network/player_state.proto)、[control](proto/network/control.proto) 与 [Minecraft state](proto/network/minecraft_state.proto)。Proto package 不替代 transport version。当前或对端 transport qualifier 大小写不敏感地包含 `unstable`、`dev` 或 `snapshot` 时，兼容判断要求两个完整原始版本字符串严格相等；两侧均不含这些标记时才委托 protocol 的稳定版策略，当前该策略仍为 exact。
+当前应用与 Forge transport version 均为 `0.6.0-unstable`。全部消息使用统一的 `kinetic.network` Proto package；入口为 [model session](proto/network/model_session.proto)、[common](proto/network/common.proto)、[player state](proto/network/player_state.proto)、[control](proto/network/control.proto) 与 [Minecraft state](proto/network/minecraft_state.proto)。Proto package 不替代 transport version。当前或对端 transport qualifier 大小写不敏感地包含 `unstable`、`dev` 或 `snapshot` 时，兼容判断要求两个完整原始版本字符串严格相等；两侧均不含这些标记时才委托 protocol 的稳定版策略，当前该策略仍为 exact。
 
 协议尚未冻结；client 与 server 必须来自同步构建。实现只保留当前 reader/writer，不协商、探测、双读或兼容 `0.2.0-unstable` wire。
 
@@ -84,12 +84,19 @@ ID 6/13/14/15 保留给已退役的 presentation 协议，不再注册；发送�
 | 25 | C2S | `SwingHandRequest` | 256 B |
 | 26 | S2C | `ProjectileModelState` | 32 KiB |
 | 27 | S2C | `VehicleModelState` | 32 KiB |
+| 28 | C2S | `PlayDeadRequest` | 256 B |
+| 29 | S2C | `PlayDeadState` | 256 B |
+| 30 | S2C | `PlayDeadFrame` | 4 KiB |
 
-28..127 当前未注册，必须在进入业务 handler 前拒绝。每个 ID 的方向、Proto 类型和 attachment policy 都是 wire contract 的一部分。
+31..127 当前未注册，必须在进入业务 handler 前拒绝。每个 ID 的方向、Proto 类型和 attachment policy 都是 wire contract 的一部分。
 
 Proto 中显式 `optional` 的 ordinary singular 字段区分 absent、present-default 与 present-nondefault；consumer 不能只读取默认 getter 后丢失 presence。Repeated/map 用 empty 表达无元素，real oneof 用 case 表达选择。对 PlayerState DELTA，section 或字段 absent 表示不修改该状态，present-default 表示把该值写为默认值；FULL、section reset 与无效组合仍按下文状态契约验证，不能用 partial message 绕过。
 
 当前 exact-version、同步构建的 unstable profile 不承诺保留或 round-trip 未知 Proto 字段。Producer 只能发送已注册 schema 中的字段和 enum 值；consumer 可以跳过未知字段，但未知 enum、message ID 和 oneof 分支不得映射成已知操作。新增 wire surface 必须提升并裁决 transport/schema version，不能依赖旧 peer 透传。
+
+## 装死请求与状态
+
+`PlayDeadRequest` 是 C2S 的绝对意图（`ENTER`/`EXIT`，不是 toggle），服务端校验权限、存活、冷却、姿态与可选 Jolt 可用性后决定是否切换。`PlayDeadState` 与 `PlayDeadFrame` 只由服务端发送到追踪者与本人；`PlayDeadFrame` 带有 15 个刚体的世界位姿与初始化常量（首帧/新观察者），不携带客户端骨骼。两者是 best-effort 状态同步，没有 ACK/重放；重进或后加入的观察者由登录/开始追踪补发当前状态与首帧。装死阶段与冷却不持久化，权限由服务端玩家 capability 保存。
 
 ## Expression action 与本地求值
 
@@ -107,7 +114,7 @@ Proto 中显式 `optional` 的 ordinary singular 字段区分 absent、present-d
 
 发现 KINETIC channel 后，server 发送只含 exact protocol version 与 roaming policy 的 `ServerHello`，client 以 `SessionResponse` 接受或拒绝。Wire 不携带 `session_id`；来源玩家与 exact Forge `Connection` 是唯一连接 identity。每条 connection 至多有一个 model session：pending hello 重试复用同一 offer，session active 后 `/kinetic ping` 只做无状态连通性探测，不替换 owner 或重置 publication/transfer 状态。
 
-Client 将 `ACCEPT` 成功提交给当前 exact connection 后，C2S 业务消息即可进入发送门禁；server 只在同一 connection 的 model session 已处理该响应并进入 active 后执行。业务消息包括 Selection、PlayerState、收藏和控制请求，即 ID 9、16、19、20、22、23、25。该资格不等待 collection publication，也不因其 assembly、commit 或 activation 失败而撤销；ID 4..7 的 catalog/resource 请求仍服从已提交 publication 及各自 admission。非法 frame、协议不匹配、变更后的重复 Hello、断连或 connection replacement 会撤销业务资格。该顺序复用同一 connection 的 transport order 与 owner-thread active 复核，不新增 wire ACK、generation、重放或待发队列。
+Client 将 `ACCEPT` 成功提交给当前 exact connection 后，C2S 业务消息即可进入发送门禁；server 只在同一 connection 的 model session 已处理该响应并进入 active 后执行。业务消息包括 Selection、PlayerState、收藏、控制请求与装死请求，即 ID 9、16、19、20、22、23、25、28。该资格不等待 collection publication，也不因其 assembly、commit 或 activation 失败而撤销；ID 4..7 的 catalog/resource 请求仍服从已提交 publication 及各自 admission。非法 frame、协议不匹配、变更后的重复 Hello、断连或 connection replacement 会撤销业务资格。该顺序复用同一 connection 的 transport order 与 owner-thread active 复核，不新增 wire ACK、generation、重放或待发队列。
 
 Model-session publication 与 client 发起的 model distribution 各自拥有 connection-scoped、非零、按unsigned顺序单调且不复用的 `uint64` ID stream。首次 publication 必须是 transfer ID 1 的 full；新 connection 才重置 stream。合法范围是`1 ... 0xffff_ffff_ffff_ffff`，只有发出unsigned maximum后才耗尽；此后拒绝新work并要求重连，不wrap到zero，也不引入generation、history、ACK、replay或resync。
 
