@@ -225,10 +225,10 @@ final class PlayerRagdollSimulation implements AutoCloseable {
                 settings.setAngularDamping(i == 5 || i == 8 ? 0.3f : (i == 11 || i == 14 ? 0.2f : 0.08f));
                 if (i == 5 || i == 8) {
                     // 手的盒子极小（1×1×2 像素），转动惯量微乎其微：腕部限制一受力就高频抖动。
-                    settings.setInertiaMultiplier(8f);
+                    settings.setInertiaMultiplier(16f);
                 } else if (i == 11 || i == 14) {
                     // 脚也小（1×1×1 像素）：踝部限制处的同种抖动。
-                    settings.setInertiaMultiplier(4f);
+                    settings.setInertiaMultiplier(8f);
                 }
                 settings.setAllowSleeping(true);
                 settings.setMaxAngularVelocity(25f);

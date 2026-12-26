@@ -568,12 +568,16 @@ FACE_UV_FRACTIONS = {
 # ---------------------------------------------------------------- 渲染
 
 class Canvas:
-    def __init__(self, w, h, bg=(24, 26, 30)):
+    def __init__(self, w, h, bg=(24, 26, 30), tags=False):
         self.w, self.h = w, h
         self.color = bytearray(w * h * 3)
         self.depth = [1e30] * (w * h)
         for i in range(w * h):
             self.color[i * 3:i * 3 + 3] = bytes(bg)
+        # 可选图元标签：1=模型 2=地形盒 3=贴图四边形。0 表示背景/未分类，
+        # 线框与地面网格不写标签（current_tag=None），避免细线破坏轮廓判定。
+        self.tags = bytearray(w * h) if tags else None
+        self.current_tag = 0
 
     def px(self, x, y, rgb, z):
         if x < 0 or y < 0 or x >= self.w or y >= self.h:
@@ -583,6 +587,8 @@ class Canvas:
             return
         self.depth[idx] = z
         self.color[idx * 3:idx * 3 + 3] = bytes(rgb)
+        if self.tags is not None and self.current_tag is not None:
+            self.tags[idx] = self.current_tag
 
 
 def bone_color(name: str):
@@ -697,7 +703,7 @@ def rotate_y_point(p, degrees):
 def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=180.0, pitch=14.0,
                 zoom=1.0, bg=(24, 26, 30), show_ground=True, extra_boxes=(), texture=None,
                 bounds=None, extra_textured_quads=(), extra_edges=(), world_rotate=0.0,
-                world_offset=(0.0, 0.0, 0.0)):
+                world_offset=(0.0, 0.0, 0.0), mask_out=None):
     """把模型在给定姿态下渲染成 (w,h,RGB bytes)。extra_boxes: [(matrix, size, color)] 附加盒体；
     extra_edges: [(a, b, rgb)] 世界空间的受击箱线框；world_rotate 绕 Y 轴旋转整副模型（身体朝向）。
 
@@ -708,6 +714,11 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
 
     bounds 传入 (center, extent) 时使用固定取景；逐帧自动取景会把跳跃的高度变化归一化掉，
     序列图因此看不出腾空，所以跳跃审查必须用固定窗。
+
+    mask_out 传入 dict 时，额外填入 {"model": 可见模型像素, "outline": 可见模型边界}
+    两个长度 w*h 的 0/255 掩码。它们基于真实深度缓冲的图元标签，而不是颜色差：
+    地形/墙体/坑沿会遮住模型，线框与地面网格不参与判定。outline 在 2x 超采样画布上
+    向外膨胀 2 个子像素再降采样，保证边界只出现在模型真正可见的地方。
     """
     world_of = world_resolver(bones, pose)
     off_x, off_y, off_z = world_offset
@@ -734,9 +745,9 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
                     frac = FACE_UV_FRACTIONS[face]
                     uvs = [(uvbase[0] + f[0] * uvsize[0], uvbase[1] + f[1] * uvsize[1]) for f in frac]
                 tris.append((wp[0], wp[1], wp[2], color, normal,
-                             (uvs[0], uvs[1], uvs[2]) if uvs else None, None))
+                             (uvs[0], uvs[1], uvs[2]) if uvs else None, None, 1))
                 tris.append((wp[0], wp[2], wp[3], color, normal,
-                             (uvs[0], uvs[2], uvs[3]) if uvs else None, None))
+                             (uvs[0], uvs[2], uvs[3]) if uvs else None, None, 1))
     for matrix, box, color in extra_boxes:
         ox, oy, oz, sx, sy, sz = box
         cube = {"origin": [ox, oy, oz], "size": [sx, sy, sz]}
@@ -747,8 +758,8 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
             normal = rotate_y_point(normal, world_rotate)
             ln = math.sqrt(sum(c * c for c in normal)) or 1.0
             normal = tuple(c / ln for c in normal)
-            tris.append((wp[0], wp[1], wp[2], color, normal, None, None))
-            tris.append((wp[0], wp[2], wp[3], color, normal, None, None))
+            tris.append((wp[0], wp[1], wp[2], color, normal, None, None, 2))
+            tris.append((wp[0], wp[2], wp[3], color, normal, None, None, 2))
 
     for pts, uvs, normal, quad_tex in extra_textured_quads:
         wp = [offset(rotate_y_point(p, world_rotate)) for p in pts]
@@ -757,9 +768,9 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
         ln = math.sqrt(sum(c * c for c in n)) or 1.0
         n = tuple(c / ln for c in n)
         tris.append((wp[0], wp[1], wp[2], (255, 255, 255), n,
-                     (uvs[0], uvs[1], uvs[2]), quad_tex))
+                     (uvs[0], uvs[1], uvs[2]), quad_tex, 3))
         tris.append((wp[0], wp[2], wp[3], (255, 255, 255), n,
-                     (uvs[0], uvs[2], uvs[3]), quad_tex))
+                     (uvs[0], uvs[2], uvs[3]), quad_tex, 3))
 
     edge_segments = []
     for edge in extra_edges:
@@ -772,6 +783,9 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
         all_pts.append(rb)
 
     if not all_pts:
+        if mask_out is not None:
+            mask_out["model"] = bytes(size * size)
+            mask_out["outline"] = bytes(size * size)
         return bytes(size * size * 3), size, size
 
     if bounds is not None:
@@ -785,7 +799,7 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
 
     ss = 2  # 超采样
     W, H = size * ss, size * ss
-    canvas = Canvas(W, H, bg)
+    canvas = Canvas(W, H, bg, tags=mask_out is not None)
     dist = extent * 1.9 / zoom
     ry, rp = math.radians(yaw), math.radians(pitch)
     eye = (center[0] + dist * math.sin(ry) * math.cos(rp),
@@ -807,6 +821,7 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
     for tri in tris:
         a, b, c, color, normal, uvs = tri[0], tri[1], tri[2], tri[3], tri[4], tri[5]
         tri_tex = tri[6] if len(tri) > 6 else None
+        canvas.current_tag = tri[7] if len(tri) > 7 else 1
         pa, pb, pc = project(a), project(b), project(c)
         if pa is None or pb is None or pc is None:
             continue
@@ -819,8 +834,10 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
             fill_triangle(canvas, pa, pb, pc, rgb)
 
     if show_ground:
+        canvas.current_tag = None
         draw_ground(canvas, project, center, extent)
 
+    canvas.current_tag = None
     for segment in edge_segments:
         a, b, rgb, edge_thickness = segment[0], segment[1], segment[2], segment[3]
         pa, pb = project(a), project(b)
@@ -828,7 +845,64 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
             # 线框贴着模型表面，给一点深度偏移，避免与同一位置的三角面互相遮挡。
             line(canvas, pa, pb, rgb, thickness=edge_thickness, z_bias=0.12)
 
+    if mask_out is not None:
+        visible, outline = silhouette_mask(canvas, ss)
+        mask_out["model"] = visible
+        mask_out["outline"] = outline
+
     return downsample(canvas, ss)
+
+
+def silhouette_mask(canvas, ss):
+    """按真实深度缓冲生成模型可见掩码与轮廓掩码（降采样分辨率）。
+
+    可见模型 = 最近的非线框表面是模型（标签 1）；地形标签 2/3 会遮住模型。
+    轮廓 = 可见模型在超采样画布上外扩 2 个子像素后，扣除可见模型本身，
+    再降采样（任一子像素为轮廓即标 255）。这样轮廓只出现在模型真实可见的
+    边界上，坑沿/墙体后面的部分不会透出，也不依赖模型与地形的颜色差。
+    """
+    sw, sh = canvas.w, canvas.h
+    w, h = sw // ss, sh // ss
+    tags = canvas.tags
+    model = bytearray(sw * sh)
+    for i in range(sw * sh):
+        if tags[i] == 1:
+            model[i] = 1
+    radius = 2
+    dilated = bytearray(sw * sh)
+    for y in range(sh):
+        for x in range(sw):
+            if not model[y * sw + x]:
+                continue
+            for dy in range(-radius, radius + 1):
+                yy = y + dy
+                if yy < 0 or yy >= sh:
+                    continue
+                for dx in range(-radius, radius + 1):
+                    xx = x + dx
+                    if xx < 0 or xx >= sw or dx * dx + dy * dy > radius * radius:
+                        continue
+                    if not model[yy * sw + xx]:
+                        dilated[yy * sw + xx] = 1
+    visible = bytearray(w * h)
+    outline = bytearray(w * h)
+    for y in range(h):
+        for x in range(w):
+            any_visible = False
+            any_outline = False
+            for dy in range(ss):
+                row = (y * ss + dy) * sw
+                for dx in range(ss):
+                    idx = row + x * ss + dx
+                    if model[idx]:
+                        any_visible = True
+                    if dilated[idx]:
+                        any_outline = True
+            if any_visible:
+                visible[y * w + x] = 255
+            elif any_outline:
+                outline[y * w + x] = 255
+    return bytes(visible), bytes(outline)
 
 
 def fill_triangle(canvas, p0, p1, p2, rgb):

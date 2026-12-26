@@ -251,8 +251,14 @@ public final class PlayerRagdollRig {
         return BODIES[body].hz() * MODEL_UNIT;
     }
 
+    /**
+     * 刚体中心的 X（格）。命中骨架与原生模型渲染都沿 X 镜像，而 {@link #BODIES} 的
+     * {@code cx} 按模型 JSON 原始符号书写，所以这里必须取负号；否则手臂/腿的关节锚点
+     * 会相对刚体中心多偏移 {@code 2·|cx|}（手臂 12 模型单位、腿 3.8 模型单位），
+     * 渲染身体与命中盒/关节就会错位。头、躯干、骨盆的 {@code cx=0}，不受影响。
+     */
     public static float centerX(int body) {
-        return BODIES[body].cx() * MODEL_UNIT;
+        return -BODIES[body].cx() * MODEL_UNIT;
     }
 
     public static float centerY(int body) {

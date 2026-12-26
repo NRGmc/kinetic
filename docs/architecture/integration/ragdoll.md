@@ -17,7 +17,7 @@
 - 伤害：不取消 `LivingAttack/Hurt/Damage/KnockBack/Fall`，不每 tick 清空速度，不把玩家设成死亡/旁观/睡眠；TaCZ 弹道、爆炸伤害与击退、近战、摔落继续按原版结算。
 - 命中形状：装死玩家的直接投射物与 TaCZ 历史/LR/通用路径使用服务端 15 个刚体的 OBB（`PLAY_DEAD`，头刚体为 HEAD）；刚体睡着后仍提供最后权威姿态，不回退 AABB。候选搜索余量 1.5 格覆盖躺姿越界；GD656Peek 侧倾在装死期间忽略，TaCZ 枪械动画不叠加。模型范围仍只有 `2_steve`/`1_alex`。
 - 未验证边界：真实客户端/GPU/键位/相机/动画观感、Windows、双端联机与真实网络延迟；本页数字来自离线单元测试和 JVM 专用服务器自检。客户端不显示装死时的护甲/手持物/披风；死亡布娃娃与装死会话的视觉检查需实机验收。
-- 离线可视化：`PlayDeadOfflineVisualFixture` 用同一套 `ServerRagdollWorld`（20 Hz）和 12 tick 分肢起身导出平地/靠墙/凹坑三套帧；`analysis/playdead/make_player_playdead_gif.py` 以真实皮肤离线渲染，叠加服务端 15 刚体受击盒（橙=头、青=躯干、绿=手臂、紫=腿）和白色轮廓，输出 [GIF](../../status/figures/kinetic-player-playdead.gif)（252 帧，50 ms/帧）与 [分镜](../../status/figures/kinetic-player-playdead-storyboard.png)。三套地形是离线场景夹具里的静态盒，不是客户端地图录屏；生产服务端当前仍只在脚下放一块局部地板。这是离线软件栅格化，不是 Minecraft 客户端/GPU 验收。
+- 离线可视化：`PlayDeadOfflineVisualFixture` 用同一套 `ServerRagdollWorld`（20 Hz）和 12 tick 分肢起身导出平地/靠墙/凹坑三套帧；`analysis/playdead/make_player_playdead_gif.py` 以真实皮肤离线渲染，叠加服务端 15 刚体受击盒（橙=头、青=躯干、绿=手臂、紫=腿）和白色轮廓，输出 [GIF](../../status/figures/kinetic-player-playdead.gif)（127 帧源帧合并为 110 帧，50 ms/帧）与 [分镜](../../status/figures/kinetic-player-playdead-storyboard.png)。受击盒与模型位置共用刚体中心，且 `PlayerRagdollRig.centerX()` 已改为命中/渲染空间的 X 镜像符号（模型 JSON 的 `cx` 取负），否则手臂/腿会出现 `2·|cx|` 的偏移；白色轮廓来自真实深度缓冲和模型图元标签，不再用颜色差近似。三套地形是离线场景夹具里的静态盒，不是客户端地图录屏；生产服务端当前仍只在脚下放一块局部地板。这是离线软件栅格化，不是 Minecraft 客户端/GPU 验收。
 
 ## 玩家自研布娃娃物理（实验分支）
 

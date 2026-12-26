@@ -17,7 +17,7 @@ import sys
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "analysis"))
@@ -76,7 +76,6 @@ LEGEND = [("头", (255, 148, 24)), ("躯干", (0, 219, 236)),
 VIEW_YAW = 122.0
 VIEW_PITCH = 26.0
 VIEW_ZOOM = 1.5
-BG_CHROMA = (255, 0, 255)
 TERRAIN_COLOR = {
     "floor": (78, 84, 94),
     "wall": (104, 110, 122),
@@ -270,39 +269,18 @@ def worker(task):
     # render_pose 会给模型和附加几何统一加 world_offset；地形/受击盒已经在目标世界
     # 坐标里，先减去 offset，渲染时就回到固定位置（不跟着模型偏移）。
     shift = (-offset[0], -offset[1], -offset[2])
+    mask = {}
     base, w, h = ar.render_pose(
         scene.bones, pose, size=_SIZE, yaw=VIEW_YAW, pitch=VIEW_PITCH,
         zoom=VIEW_ZOOM, bg=BACKGROUND, show_ground=False,
         texture=scene.texture, bounds=_BOUNDS,
         extra_boxes=terrain_box_specs(terrain, shift),
         extra_edges=terrain_grid_edges(terrain, shift) + hitbox_edges(frame, shift, _EYE),
-        world_offset=offset)
-    model_only, _, _ = ar.render_pose(
-        scene.bones, pose, size=_SIZE, yaw=VIEW_YAW, pitch=VIEW_PITCH,
-        zoom=VIEW_ZOOM, bg=BG_CHROMA, show_ground=False,
-        texture=scene.texture, bounds=_BOUNDS, world_offset=offset)
-    model_img = Image.frombytes("RGB", (w, h), model_only)
+        world_offset=offset, mask_out=mask)
     image = Image.frombytes("RGB", (w, h), base)
-    model_mask = ImageChops.difference(
-        model_img, Image.new("RGB", model_img.size, BG_CHROMA)
-    ).convert("L").point(lambda v: 255 if v > 24 else 0)
-    visible = model_mask
-    if terrain["id"] == "pit":
-        # 只画地形与受击盒（不画模型）：与完整帧的差异就是「真正可见的模型像素」，
-        # 避免被坑沿遮住的模型部位在轮廓层里透出来。平地/靠墙没有地形遮挡，省掉这趟渲染。
-        without_model, _, _ = ar.render_pose(
-            [], {}, size=_SIZE, yaw=VIEW_YAW, pitch=VIEW_PITCH,
-            zoom=VIEW_ZOOM, bg=BACKGROUND, show_ground=False,
-            bounds=_BOUNDS,
-            extra_boxes=terrain_box_specs(terrain, shift),
-            extra_edges=terrain_grid_edges(terrain, shift) + hitbox_edges(frame, shift, _EYE),
-            world_offset=offset)
-        environment = Image.frombytes("RGB", (w, h), without_model)
-        visible = ImageChops.multiply(
-            model_mask,
-            ImageChops.difference(image, environment).convert("L").point(
-                lambda v: 255 if v > 8 else 0))
-    outline = ImageChops.subtract(visible.filter(ImageFilter.MaxFilter(5)), visible)
+    # 轮廓由超采样深度缓冲生成：只包含模型可见表面向外 2 个子像素的边界，
+    # 坑沿/墙体挡住的部分不会透出，也不依赖模型与地形的颜色差。受击盒/网格线不参与。
+    outline = Image.frombytes("L", (w, h), mask["outline"])
     image.paste((255, 255, 255), mask=outline)
     data = image.tobytes()
     if cache_path is not None:
