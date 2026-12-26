@@ -95,31 +95,16 @@ class PlayDeadOfflineVisualFixture {
             }
             ticks += HOLD;
 
-            // 与 PlayDeadService.tickRecovery 相同的 12 tick 分肢错峰起身。
+            // 与 PlayDeadService.tickRecovery 共用同一套 12 tick 分肢错峰起身：
+            // 旋转按 delay slerp，位置由物理关节链 FK 推出。
             float[] positions = scenario.finalPositions.clone();
             float[] rotations = scenario.finalRotations.clone();
             for (int step = 1; step <= PlayDeadService.RECOVERY_TICKS; step++) {
                 float t = step / (float) PlayDeadService.RECOVERY_TICKS;
                 float[] rp = new float[positions.length];
                 float[] rq = new float[rotations.length];
-                for (int i = 0; i < PlayerRagdollRig.BODY_COUNT; i++) {
-                    float delay = switch (i) {
-                        case 1 -> 0.08f;
-                        case 2 -> 0.22f;
-                        case 3, 6 -> 0.16f;
-                        case 4, 7 -> 0.25f;
-                        case 5, 8 -> 0.32f;
-                        default -> 0f;
-                    };
-                    float local = delay >= 1f ? 1f : Math.max(0f, (t - delay) / (1f - delay));
-                    local = local * local * (3f - 2f * local);
-                    int p = i * 3;
-                    rp[p] = lerp(positions[p], body.restPositions[p], local);
-                    rp[p + 1] = lerp(positions[p + 1], body.restPositions[p + 1], local);
-                    rp[p + 2] = lerp(positions[p + 2], body.restPositions[p + 2], local);
-                    int q = i * 4;
-                    slerpIdentity(rotations, q, local, rq, q);
-                }
+                PlayDeadRecovery.step(positions, rotations, body.restPositions, rp, rq,
+                        body.anchorsX, body.anchorsY, body.anchorsZ, t);
                 positions = rp;
                 rotations = rq;
                 frames.add(frame("recovery", ticks + step, body, positions, rotations));
@@ -252,32 +237,6 @@ class PlayDeadOfflineVisualFixture {
     private static Quaternionf quat(float[] values, int body) {
         return new Quaternionf(values[body * 4], values[body * 4 + 1],
                 values[body * 4 + 2], values[body * 4 + 3]).normalize();
-    }
-
-    private static float lerp(float a, float b, float t) {
-        return a + (b - a) * t;
-    }
-
-    private static void slerpIdentity(float[] from, int offset, float t,
-                                      float[] out, int outOffset) {
-        Quaternionf q = new Quaternionf(from[offset], from[offset + 1],
-                from[offset + 2], from[offset + 3]).normalize();
-        if (q.w < 0.0f) {
-            q.set(-q.x, -q.y, -q.z, -q.w);
-        }
-        if (q.w > 0.9995f) {
-            q.set(q.x * (1f - t), q.y * (1f - t), q.z * (1f - t), q.w * (1f - t) + t).normalize();
-        } else {
-            float angle = (float) Math.acos(Math.max(-1f, Math.min(1f, q.w)));
-            float sin = (float) Math.sin(angle);
-            float a = (float) Math.sin((1f - t) * angle) / sin;
-            float b = (float) Math.sin(t * angle) / sin;
-            q.set(q.x * a, q.y * a, q.z * a, q.w * a + b).normalize();
-        }
-        out[outOffset] = q.x;
-        out[outOffset + 1] = q.y;
-        out[outOffset + 2] = q.z;
-        out[outOffset + 3] = q.w;
     }
 
     private static String json(PlayDeadBodyPose body, List<Scenario> scenarios,

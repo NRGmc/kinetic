@@ -435,8 +435,9 @@ def main() -> None:
     target = args.out_dir / "kinetic-player-playdead.gif"
     final[0].save(target, save_all=True, append_images=final[1:], duration=50, loop=0,
                   disposal=2, optimize=True)
-    print(f"{target}: {len(final)} frames, 50 ms/frame, {target.stat().st_size} B, "
-          f"{final[0].width}x{final[0].height}")
+    with Image.open(target) as saved:
+        print(f"{target}: {saved.n_frames} GIF frames (source {len(final)}), 50 ms/frame, "
+              f"{target.stat().st_size} B, {saved.width}x{saved.height}")
 
     # 分镜：3 地形 × 6 时刻，用同一批带受击盒/轮廓的瓦片。
     picks = []

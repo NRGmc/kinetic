@@ -84,6 +84,9 @@ public final class PlayDeadService {
         final float[] capturedGlobal;
         final float[] capturedLocal;
         final float[] restPositions;
+        final float[] anchorsX;
+        final float[] anchorsY;
+        final float[] anchorsZ;
         final float[] localPositions;
         final float[] localRotations;
         final float yaw;
@@ -101,12 +104,16 @@ public final class PlayDeadService {
 
         private Session(UUID playerId, PlayDeadSimulation simulation,
                         float[] capturedGlobal, float[] capturedLocal,
-                        float[] restPositions, float yaw, float pitch) {
+                        float[] restPositions, float[] anchorsX, float[] anchorsY,
+                        float[] anchorsZ, float yaw, float pitch) {
             this.playerId = playerId;
             this.simulation = simulation;
             this.capturedGlobal = capturedGlobal;
             this.capturedLocal = capturedLocal;
             this.restPositions = restPositions;
+            this.anchorsX = anchorsX;
+            this.anchorsY = anchorsY;
+            this.anchorsZ = anchorsZ;
             this.localPositions = simulation.positions();
             this.localRotations = simulation.rotations();
             this.yaw = yaw;
@@ -276,7 +283,8 @@ public final class PlayDeadService {
         }
         var session = new Session(player.getUUID(), simulation,
                 body.rotations.clone(), body.localRotations.clone(),
-                body.restPositions.clone(), player.getYRot(), player.getXRot());
+                body.restPositions.clone(), body.anchorsX.clone(), body.anchorsY.clone(),
+                body.anchorsZ.clone(), player.getYRot(), player.getXRot());
         SESSIONS.put(player.getUUID(), session);
         cap.setPhase(PlayDeadCapability.Phase.RAGDOLL);
         cap.setNextToggleTick(now + ENTER_COOLDOWN_TICKS);
@@ -397,27 +405,11 @@ public final class PlayDeadService {
                                      Session session, long now) {
         session.recoveryElapsed++;
         float t = Math.min(1f, session.recoveryElapsed / (float) RECOVERY_TICKS);
-        for (int i = 0; i < session.localPositions.length / 3; i++) {
-            float delay = switch (i) {
-                case 1 -> 0.08f;
-                case 2 -> 0.22f;
-                case 3, 6 -> 0.16f;
-                case 4, 7 -> 0.25f;
-                case 5, 8 -> 0.32f;
-                default -> 0f;
-            };
-            float local = delay >= 1f ? 1f : Math.max(0f, (t - delay) / (1f - delay));
-            local = local * local * (3f - 2f * local);
-            int p = i * 3;
-            session.localPositions[p] = lerp(session.recoveryStartPositions[p],
-                    session.restPositions[p], local);
-            session.localPositions[p + 1] = lerp(session.recoveryStartPositions[p + 1],
-                    session.restPositions[p + 1], local);
-            session.localPositions[p + 2] = lerp(session.recoveryStartPositions[p + 2],
-                    session.restPositions[p + 2], local);
-            int q = i * 4;
-            slerpIdentity(session.recoveryStartRotations, q, local, session.localRotations, q);
-        }
+        // 旋转仍按原 delay 错峰 slerp；位置由关节链 FK 推出，避免各段独立平移把关节拉开
+        // 以及客户端（只按旋转 + 骨盆锚点重建模型）与命中盒在起身阶段错位。
+        PlayDeadRecovery.step(session.recoveryStartPositions, session.recoveryStartRotations,
+                session.restPositions, session.localPositions, session.localRotations,
+                session.anchorsX, session.anchorsY, session.anchorsZ, t);
         snapshot(player, session, now);
         broadcastFrame(player, session, false);
         if (session.recoveryElapsed >= RECOVERY_TICKS) {
@@ -724,56 +716,4 @@ public final class PlayDeadService {
         return Double.isFinite(a) && Math.abs(a - b) < 1.0e-4;
     }
 
-    private static float lerp(float a, float b, float t) {
-        return a + (b - a) * t;
-    }
-
-    /** 与单位四元数 slerp；起始四元数按 q0 归一化。 */
-    private static void slerpIdentity(float[] from, int offset, float t,
-                                      float[] out, int outOffset) {
-        float x = from[offset];
-        float y = from[offset + 1];
-        float z = from[offset + 2];
-        float w = from[offset + 3];
-        float norm = (float) Math.sqrt(x * x + y * y + z * z + w * w);
-        if (norm < 1.0e-7f) {
-            out[outOffset] = 0;
-            out[outOffset + 1] = 0;
-            out[outOffset + 2] = 0;
-            out[outOffset + 3] = 1;
-            return;
-        }
-        x /= norm;
-        y /= norm;
-        z /= norm;
-        w /= norm;
-        float dot = w;
-        if (dot < 0) {
-            x = -x;
-            y = -y;
-            z = -z;
-            w = -w;
-            dot = -dot;
-        }
-        if (dot > 0.9995f) {
-            float sx = x * (1 - t);
-            float sy = y * (1 - t);
-            float sz = z * (1 - t);
-            float sw = w * (1 - t) + t;
-            float n = (float) Math.sqrt(sx * sx + sy * sy + sz * sz + sw * sw);
-            out[outOffset] = sx / n;
-            out[outOffset + 1] = sy / n;
-            out[outOffset + 2] = sz / n;
-            out[outOffset + 3] = sw / n;
-            return;
-        }
-        float angle = (float) Math.acos(Math.max(-1f, Math.min(1f, dot)));
-        float sin = (float) Math.sin(angle);
-        float a = (float) Math.sin((1 - t) * angle) / sin;
-        float b = (float) Math.sin(t * angle) / sin;
-        out[outOffset] = x * a;
-        out[outOffset + 1] = y * a;
-        out[outOffset + 2] = z * a;
-        out[outOffset + 3] = w * a + b;
-    }
 }
