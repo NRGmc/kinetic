@@ -3,6 +3,7 @@ package com.kinetic.client.input;
 import com.kinetic.Kinetic;
 import com.kinetic.client.gui.ExtraPlayerConfigScreen;
 import com.kinetic.util.InputCheckUtil;
+import com.kinetic.client.playerragdoll.ClientPlayDeadRagdolls;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
@@ -29,6 +30,9 @@ public class ExtraPlayerConfigKey {
             return;
         }
         if (!InputCheckUtil.isInGame()) {
+            return;
+        }
+        if (ClientPlayDeadRagdolls.isLocalLocked()) {
             return;
         }
         if (event.getAction() == GLFW.GLFW_PRESS && InputCheckUtil.keyIsMatch(event, EXTRA_PLAYER_RENDER_KEY)) {

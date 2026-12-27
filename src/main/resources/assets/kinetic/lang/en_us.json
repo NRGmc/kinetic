@@ -411,6 +411,8 @@
   "commands.kinetic.playdead.denied": "Revoked feign death for %s player(s)",
   "commands.kinetic.playdead.status": "%s: allowed=%s, phase=%s",
   "kinetic.playdead.not_allowed": "You are not allowed to feign death",
+  "kinetic.playdead.hud.getting_up": "Getting up",
+  "kinetic.playdead.hud.prompt": "Press %s to stand up",
   "kinetic.playdead.cooldown": "Feign death is cooling down",
   "kinetic.playdead.cannot_here": "Cannot feign death in this state",
   "kinetic.playdead.too_many": "Too many players are feigning death right now",

@@ -59,7 +59,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 | 主 JAR | `build/libs/kinetic-3.0-dev-forge+mc1.20.1.jar` |
 | 主 JAR 基线校验 | 18,001,073 字节；SHA-256 `35c89d67ba3b333200af1209d096369df928c208ea73bfb23016f7161a04d1e1`（2026-12-23 鞘翅/爬梯受击箱轮验证构建） |
 | 当前 native | 仓库仅跟踪预编译 `kinetic.dll` 和 `libkinetic.so`，没有 C++ 源文件 |
-| 独立附属模组 | `tacz-kinetic-addon/`，单独构建，不等于主模组能力 |
+| 独立附属模组 | TaCZ 静态网格 addon（`kinetic_tacz`）已迁出本仓库，单独维护，不等于主模组能力 |
 | 休眠代码 | `todo/gun-lod/` 不在 source set，不编译、不打包 |
 
 **不要执行 `docs/build.md` 中旧的私有仓库、代理或 release 推送步骤。** 其中部分发布说明属于旧工作区；推送前必须以当前 `git remote -v` 和用户要求为准。
@@ -117,7 +117,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 - **通用 ProjectileUtil、TaCZ、LR 是三条不同命中入口。** 修复其中一条不能自动证明另外两条。
 - **自研 15 刚体玩家布娃娃与 Ragdollified 六刚体回退是两条路径。** 自研路径用 `PlayerRagdoll.LifetimeTicks/RenderDistance`；提供方回退的绘制距离和快照 TTL 读 Ragdollified 配置。不要用一套配置解释两者。
-- **`tacz-kinetic-addon` 的静态网格缓存与 `todo/gun-lod` 不是同一功能。** 前者是独立 addon，后者未构建。
+- **已迁出的 TaCZ 静态网格 addon 与 `todo/gun-lod` 不是同一功能。** 前者单独维护，后者未构建；本仓库不包含 addon 源码、构建或 CI。
 - **hash 完整性不是签名或授权。** 当前 ED25519 未实现，opaque verification bytes 不能证明作者、许可或抗篡改。
 - **离线图、CPU 光栅、Jolt/JBullet fixture、JNI 微基准、FakePlayer 自检各自只覆盖一层。** 不能互相替代。
 
@@ -329,7 +329,7 @@ KINETIC 是 Minecraft Java Edition `1.20.1` Forge 模组，当前版本标识为
 
 | ID | 类型 | 问题或边界 |
 |---|---|---|
-| X-01 | [缺口/风险] | `tacz-kinetic-addon` 的静态网格缓存只有单测和隔离构建；真实客户端 Mixin apply、附件/瞄具顺序、首次持枪卡顿、GPU/FPS/RSS 收益未验收。 |
+| X-01 | [缺口/风险] | TaCZ 静态网格 addon 已迁出本仓库；其真实客户端 Mixin apply、附件/瞄具顺序、首次持枪卡顿、GPU/FPS/RSS 收益仍由 addon 仓库负责验收。 |
 | X-02 | **[非当前能力]** | `todo/gun-lod/` 整体移出构建，不做距离减面、远处停枪动画、后台预热或 LOD 配置。其文档中的面数、缓存、指纹和预热问题只在将来恢复时相关，不能列为当前 JAR 的运行缺陷。 |
 | X-03 | [风险/休眠代码] | 若未来恢复 LOD：产品降级语义未裁决，内存/并发/生命周期需重做；目录 fingerprint 只用路径/大小/mtime，保留时间戳覆盖会漏预热，但按需真实缓存键仍保证正确性。 |
 | X-04 | [缺口] | 当前平台声明有限：x64 要求 SSE4.1；x86-64-v1、Windows 7、macOS 和其他架构未支持。Android arm64 的文档声明不能由本仓现有两份 DLL/SO 直接复现。 |
@@ -427,11 +427,7 @@ git diff --check
 
 LR 自检还需 `KINETIC_LR_TEST_MAVEN` 指向包含 `test.local:lrtactical:0.4.4` 的本地 Maven，并额外加载 `gradle/dev/lr-test.gradle`。GD656Peek 目前没有永久入库的专用 init 脚本，之前的 405/0 是临时把本地 Maven 构件加入 `modRuntimeOnly` 后运行，随后已还原；不要谎称默认构建包含 GD。
 
-独立 addon：
-
-```bash
-./gradlew -p tacz-kinetic-addon test jar verifyAddonIsolation --offline --console=plain
-```
+独立 addon 已迁出本仓库，构建与测试命令见 addon 仓库；本仓库不再包含 `tacz-kinetic-addon/`。
 
 ### 6.3 自检夹具规则
 
@@ -530,7 +526,7 @@ LR 自检还需 `KINETIC_LR_TEST_MAVEN` 指向包含 `test.local:lrtactical:0.4.
 - 验证历史：[verification-ledger](status/verification-ledger.md)
 - 构建：[build](build.md)（注意旧发布步骤）
 - 资源归档：仓库根 `RESOURCES.md`
-- 独立 addon：`tacz-kinetic-addon/README.md`
+- 独立 addon：已迁出本仓库，单独维护
 - 休眠 LOD：`todo/gun-lod/README.md`
 
 ---

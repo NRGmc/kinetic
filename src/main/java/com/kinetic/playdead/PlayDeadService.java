@@ -49,7 +49,7 @@ import java.util.UUID;
 public final class PlayDeadService {
     public static final int ENTER_COOLDOWN_TICKS = 20;
     public static final int EXIT_COOLDOWN_TICKS = 10;
-    public static final int RECOVERY_TICKS = 12;
+    public static final int RECOVERY_TICKS = PlayDeadRecovery.TICKS;
     private static final int HISTORY_TICKS = 60;
     private static final int MAX_HISTORY = 96;
     private static final float SETTLE_LINEAR = 0.15f;

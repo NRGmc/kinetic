@@ -99,11 +99,15 @@ class PlayDeadOfflineVisualFixture {
             // 旋转按 delay slerp，位置由物理关节链 FK 推出。
             float[] positions = scenario.finalPositions.clone();
             float[] rotations = scenario.finalRotations.clone();
+            float[] getupStartPositions = positions.clone();
+            float[] getupStartRotations = rotations.clone();
             for (int step = 1; step <= PlayDeadService.RECOVERY_TICKS; step++) {
                 float t = step / (float) PlayDeadService.RECOVERY_TICKS;
                 float[] rp = new float[positions.length];
                 float[] rq = new float[rotations.length];
-                PlayDeadRecovery.step(positions, rotations, body.restPositions, rp, rq,
+                // 与生产一致：每一步都用固定起身起点 + 绝对进度求姿态，不能用上一帧继续递推。
+                PlayDeadRecovery.step(getupStartPositions, getupStartRotations,
+                        body.restPositions, rp, rq,
                         body.anchorsX, body.anchorsY, body.anchorsZ, t);
                 positions = rp;
                 rotations = rq;

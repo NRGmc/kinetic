@@ -700,10 +700,48 @@ def rotate_y_point(p, degrees):
     return (x * c + z * s, y, -x * s + z * c)
 
 
+def _clip_near(eye, fwd, a, b, c, uvs=None, near=0.05):
+    """按相机前向深度把三角面裁到 near 平面之前；返回 [(pa, pb, pc, uvs)]。
+
+    离线轨道相机不会遇到顶点落到相机后面的情况，但第一人称相机位于场景内部时，
+    大块地板/墙面三角面的顶点常在相机后方；直接丢弃整片会让脚下出现巨大空洞，
+    所以这里做标准对单个平面的多边形裁剪（Sutherland-Hodgman）。
+    """
+    pts = [a, b, c]
+    depths = [dot(sub(p, eye), fwd) for p in pts]
+    uv_list = list(uvs) if uvs is not None else None
+    clipped = []
+    clipped_uv = [] if uv_list is not None else None
+    for i in range(3):
+        p0, p1 = pts[i], pts[(i + 1) % 3]
+        z0, z1 = depths[i], depths[(i + 1) % 3]
+        in0, in1 = z0 > near, z1 > near
+        if in0:
+            clipped.append(p0)
+            if clipped_uv is not None:
+                clipped_uv.append(uv_list[i])
+        if in0 != in1:
+            t = (near - z0) / (z1 - z0)
+            clipped.append((p0[0] + (p1[0] - p0[0]) * t,
+                            p0[1] + (p1[1] - p0[1]) * t,
+                            p0[2] + (p1[2] - p0[2]) * t))
+            if clipped_uv is not None:
+                clipped_uv.append((uv_list[i][0] + (uv_list[(i + 1) % 3][0] - uv_list[i][0]) * t,
+                                   uv_list[i][1] + (uv_list[(i + 1) % 3][1] - uv_list[i][1]) * t))
+    if len(clipped) < 3:
+        return []
+    out = []
+    for i in range(1, len(clipped) - 1):
+        tri_uvs = (clipped_uv[0], clipped_uv[i], clipped_uv[i + 1]) if clipped_uv is not None else None
+        out.append((clipped[0], clipped[i], clipped[i + 1], tri_uvs))
+    return out
+
+
 def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=180.0, pitch=14.0,
                 zoom=1.0, bg=(24, 26, 30), show_ground=True, extra_boxes=(), texture=None,
                 bounds=None, extra_textured_quads=(), extra_edges=(), world_rotate=0.0,
-                world_offset=(0.0, 0.0, 0.0), mask_out=None):
+                world_offset=(0.0, 0.0, 0.0), mask_out=None,
+                camera=None, cull_backfaces=False):
     """把模型在给定姿态下渲染成 (w,h,RGB bytes)。extra_boxes: [(matrix, size, color)] 附加盒体；
     extra_edges: [(a, b, rgb)] 世界空间的受击箱线框；world_rotate 绕 Y 轴旋转整副模型（身体朝向）。
 
@@ -714,6 +752,10 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
 
     bounds 传入 (center, extent) 时使用固定取景；逐帧自动取景会把跳跃的高度变化归一化掉，
     序列图因此看不出腾空，所以跳跃审查必须用固定窗。
+
+    camera 传入 (eye, forward, up) 时用固定第一人称相机代替轨道取景（单位与渲染世界
+    坐标一致，即 16 模型单位/格），用于离线复核绑定到头部刚体的装死相机；cull_backfaces
+    打开时按法线剔除背面，模拟客户端在头内强制裁剪的显示结果。
 
     mask_out 传入 dict 时，额外填入 {"model": 可见模型像素, "outline": 可见模型边界}
     两个长度 w*h 的 0/255 掩码。它们基于真实深度缓冲的图元标签，而不是颜色差：
@@ -800,14 +842,21 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
     ss = 2  # 超采样
     W, H = size * ss, size * ss
     canvas = Canvas(W, H, bg, tags=mask_out is not None)
-    dist = extent * 1.9 / zoom
-    ry, rp = math.radians(yaw), math.radians(pitch)
-    eye = (center[0] + dist * math.sin(ry) * math.cos(rp),
-           center[1] + dist * math.sin(rp),
-           center[2] + dist * math.cos(ry) * math.cos(rp))
-    fwd = normalize(sub(center, eye))
-    right = normalize(cross(fwd, (0, 1, 0)))
-    up = cross(right, fwd)
+    if camera is not None:
+        eye, fwd, up = camera
+        fwd = normalize(fwd)
+        up = normalize(up)
+        right = normalize(cross(fwd, up))
+        up = cross(right, fwd)
+    else:
+        dist = extent * 1.9 / zoom
+        ry, rp = math.radians(yaw), math.radians(pitch)
+        eye = (center[0] + dist * math.sin(ry) * math.cos(rp),
+               center[1] + dist * math.sin(rp),
+               center[2] + dist * math.cos(ry) * math.cos(rp))
+        fwd = normalize(sub(center, eye))
+        right = normalize(cross(fwd, (0, 1, 0)))
+        up = cross(right, fwd)
     focal = (H / 2) / math.tan(math.radians(24))
 
     def project(p):
@@ -821,17 +870,21 @@ def render_pose(bones: List[Bone], pose: Dict[str, List[float]], size=320, yaw=1
     for tri in tris:
         a, b, c, color, normal, uvs = tri[0], tri[1], tri[2], tri[3], tri[4], tri[5]
         tri_tex = tri[6] if len(tri) > 6 else None
-        canvas.current_tag = tri[7] if len(tri) > 7 else 1
-        pa, pb, pc = project(a), project(b), project(c)
-        if pa is None or pb is None or pc is None:
+        if cull_backfaces and dot(normal, sub(eye, a)) <= 0.0:
             continue
-        lam = max(0.0, dot(normal, light)) * 0.65 + 0.42
-        active_tex = tri_tex if tri_tex is not None else texture
-        if active_tex is not None and uvs is not None:
-            fill_triangle_textured(canvas, pa, pb, pc, uvs, active_tex, lam)
-        else:
-            rgb = tuple(min(255, int(ch * lam)) for ch in color)
-            fill_triangle(canvas, pa, pb, pc, rgb)
+        pieces = [(a, b, c, uvs)] if camera is None else _clip_near(eye, fwd, a, b, c, uvs)
+        canvas.current_tag = tri[7] if len(tri) > 7 else 1
+        for qa, qb, qc, quvs in pieces:
+            pa, pb, pc = project(qa), project(qb), project(qc)
+            if pa is None or pb is None or pc is None:
+                continue
+            lam = max(0.0, dot(normal, light)) * 0.65 + 0.42
+            active_tex = tri_tex if tri_tex is not None else texture
+            if active_tex is not None and quvs is not None:
+                fill_triangle_textured(canvas, pa, pb, pc, quvs, active_tex, lam)
+            else:
+                rgb = tuple(min(255, int(ch * lam)) for ch in color)
+                fill_triangle(canvas, pa, pb, pc, rgb)
 
     if show_ground:
         canvas.current_tag = None

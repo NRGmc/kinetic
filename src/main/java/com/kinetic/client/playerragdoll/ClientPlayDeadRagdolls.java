@@ -8,8 +8,10 @@ import com.kinetic.natives.render.RenderContextType;
 import com.kinetic.network.forge.ClientProtocolGateway;
 import com.kinetic.proto.network.PlayDeadFrame;
 import com.kinetic.proto.network.PlayDeadPhase;
+import com.kinetic.playdead.PlayDeadRecovery;
 import com.kinetic.proto.network.PlayDeadState;
 import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.AbstractClientPlayer;
 import net.minecraft.client.player.LocalPlayer;
@@ -19,18 +21,23 @@ import net.minecraft.client.renderer.MultiBufferSource;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.BlockPos;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.util.Mth;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.client.event.MovementInputUpdateEvent;
 import net.minecraftforge.client.event.RenderLevelStageEvent;
+import net.minecraftforge.client.event.RenderHandEvent;
 import net.minecraftforge.client.event.RenderLivingEvent;
 import net.minecraftforge.client.event.ClientPlayerNetworkEvent;
+import net.minecraftforge.client.event.ViewportEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.jetbrains.annotations.Nullable;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -49,6 +56,7 @@ public final class ClientPlayDeadRagdolls {
 
     private static final class Entry {
         PlayDeadPhase phase = PlayDeadPhase.PLAY_DEAD_PHASE_ALIVE;
+        int recoveryFrames;
         @Nullable PlayDeadRemoteRagdoll ragdoll;
         @Nullable PlayDeadFrame initialFrame;
         @Nullable PlayDeadFrame lastFrame;
@@ -70,7 +78,19 @@ public final class ClientPlayDeadRagdolls {
             return;
         }
         Entry entry = ENTRIES.computeIfAbsent(entityId, id -> new Entry());
+        if (message.phase() == PlayDeadPhase.PLAY_DEAD_PHASE_RECOVERING
+                && entry.phase != PlayDeadPhase.PLAY_DEAD_PHASE_RECOVERING) {
+            entry.recoveryFrames = 0;
+        }
         entry.phase = message.phase();
+        Minecraft minecraft = Minecraft.getInstance();
+        if (entry.phase != PlayDeadPhase.PLAY_DEAD_PHASE_ALIVE && minecraft.player != null
+                && entityId == minecraft.player.getId()
+                && minecraft.screen != null
+                && !(minecraft.screen instanceof net.minecraft.client.gui.screens.PauseScreen)) {
+            // 进入/撤回装死时若开着容器或聊天，直接关掉，否则装死期间玩家仍能操作那个界面。
+            minecraft.setScreen(null);
+        }
     }
 
     public static void handleFrame(PlayDeadFrame message) {
@@ -80,6 +100,9 @@ public final class ClientPlayDeadRagdolls {
         }
         int entityId = message.subject().entityId();
         Entry entry = ENTRIES.computeIfAbsent(entityId, id -> new Entry());
+        if (entry.phase == PlayDeadPhase.PLAY_DEAD_PHASE_RECOVERING) {
+            entry.recoveryFrames++;
+        }
         if (entry.phase == PlayDeadPhase.PLAY_DEAD_PHASE_ALIVE) {
             // 状态包先于帧；若状态包因重进/乱序晚到，先按装死渲染，服务端随后仍会校准。
             entry.phase = PlayDeadPhase.PLAY_DEAD_PHASE_RAGDOLL;
@@ -256,6 +279,71 @@ public final class ClientPlayDeadRagdolls {
         }
         ClientProtocolGateway.requestPlayDead(
                 phase != PlayDeadPhase.PLAY_DEAD_PHASE_RAGDOLL);
+    }
+
+    // ------------------------------------------------------------ camera / control lock
+
+    /** 相机绑在头部刚体上时不再渲染第一人称手臂/手持物，否则手臂会僵在屏幕前。 */
+    @SubscribeEvent
+    public static void onRenderHand(RenderHandEvent event) {
+        if (isLocalLocked()) {
+            event.setCanceled(true);
+        }
+    }
+
+    /**
+     * 本地玩家装死期间把相机绑定到服务端权威布娃娃的头部刚体。
+     *
+     * <p>位置取头部刚体位置（与命中盒同一份权威姿态）沿头部自身眼睛偏移；角度由该刚体的
+     * 世界朝向反解 yaw/pitch/roll，玩家鼠标输入在装死期间已被拦截，相机不会因玩家转动而
+     * 改变。头部随物理翻倒时画面随之侧倾；起身阶段同样绑定，直到状态回到 ALIVE。
+     */
+    @SubscribeEvent(priority = net.minecraftforge.eventbus.api.EventPriority.HIGH)
+    public static void onCameraSetup(ViewportEvent.ComputeCameraAngles event) {
+        Minecraft minecraft = Minecraft.getInstance();
+        LocalPlayer local = minecraft.player;
+        if (local == null || !isLocalLocked()) {
+            return;
+        }
+        Entry entry = ENTRIES.get(local.getId());
+        if (entry == null || entry.ragdoll == null) {
+            return;
+        }
+        PlayDeadRemoteRagdoll ragdoll = entry.ragdoll;
+        float partialTick = (float) event.getPartialTick();
+        if (!ragdoll.applyCamera(event.getCamera(), partialTick)) {
+            return;
+        }
+        float yaw = ragdoll.cameraYaw();
+        float pitch = ragdoll.cameraPitch();
+        float roll = ragdoll.cameraRoll();
+        // 起身最后 6 帧把相机平滑交还给玩家自己的眼睛与视角（此时仍锁定，控制权尚未恢复）。
+        // 这样 ALIVE 解绑的那一帧相机不会突然从头部视角跳到玩家视角。
+        int recoveryFrames = entry.recoveryFrames;
+        int handoffStart = PlayDeadRecovery.TICKS - 6;
+        if (entry.phase == PlayDeadPhase.PLAY_DEAD_PHASE_RECOVERING
+                && recoveryFrames >= handoffStart) {
+            float progress = Math.min(1f, (recoveryFrames - handoffStart + partialTick) / 6f);
+            progress = progress * progress * (3f - 2f * progress);
+            Vec3 eye = local.getEyePosition(partialTick);
+            Vec3 position = ragdoll.cameraPosition();
+            var accessor = (com.kinetic.mixin.client.CameraAccessor) event.getCamera();
+            accessor.kinetic$setPosition(new Vec3(
+                    Mth.lerp(progress, position.x, eye.x),
+                    Mth.lerp(progress, position.y, eye.y),
+                    Mth.lerp(progress, position.z, eye.z)));
+            yaw = Mth.lerp(progress, yaw, local.getYRot());
+            pitch = Mth.lerp(progress, pitch, local.getXRot());
+            roll = Mth.lerp(progress, roll, 0f);
+            accessor.kinetic$setRotation(yaw, pitch);
+        }
+        // GameRenderer 在事件之后会调用 camera.setAnglesInternal(event.yaw/pitch)，
+        // 因此必须把角度写回事件，而不是只改 Camera 字段，否则会被默认值覆盖。
+        event.setYaw(yaw);
+        event.setPitch(pitch);
+        event.setRoll(roll);
+        // 不修改 local 的 yaw/pitch：它保存着装死开始时服务端锁定的视角，起身结束、
+        // 控制权恢复时正好接上；鼠标转向在锁定期间已被拦截。
     }
 
     // ------------------------------------------------------------ drawing

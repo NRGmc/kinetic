@@ -1,6 +1,6 @@
 # TaCZ 渲染优化实验与验收
 
-TaCZ 静态网格优化已独立为 `tacz-kinetic-addon/` 附属模组，不再属于 Kinetic 主模组制品。此页保留上游方案与早期 CPU 研究背景；当前 addon 实现位于仓库 `tacz-kinetic-addon/README.md`，真实客户端验收缺口见[证据矩阵](tacz-render-evidence.md)。不得以改变武器操作、动画时间、射击或服务端判定换取性能。
+TaCZ 静态网格优化已迁出 Kinetic 仓库的独立附属模组，不再属于 Kinetic 主模组制品。此页保留上游方案与早期 CPU 研究背景；addon 实现与真实客户端验收缺口由独立仓库维护，历史记录见[证据矩阵](tacz-render-evidence.md)。不得以改变武器操作、动画时间、射击或服务端判定换取性能。
 
 ## 参考方案
 
@@ -185,7 +185,7 @@ TaCZ 1.2.0-hotfix 自带的 `tacz_default_gun` 包里有 **71 把枪**的 bedroc
 
 ## 当前实现与验证边界
 
-静态网格已经迁出 Kinetic 主模组。独立 addon 源码、配置、测试和安装方法见仓库 `tacz-kinetic-addon/README.md`。拆分前 Kinetic 的 `881` 项与 JAR hash 已过期，不代表当前拆分后产物；拆分后 Kinetic 完整 build 与 addon 的 `test jar verifyAddonIsolation` 均已通过，精确测试数和当前 artifact hash 见[证据矩阵](tacz-render-evidence.md)。两侧独立结果见[证据矩阵](tacz-render-evidence.md)。
+静态网格已经迁出 Kinetic 主模组并迁出本仓库。addon 源码、配置、测试和安装方法由独立仓库维护。原拆分数值与 JAR hash 已过期，不代表当前产物；历史记录见[证据矩阵](tacz-render-evidence.md)（其中的命令在 Kinetic 仓库已不可运行）。
 
 真实客户端仍需确认：Mixin 是否成功 apply、第一次持枪卡顿、拉栓/换弹/开镜、透明与瞄具顺序、Embeddium/Oculus 安全回退、光照变化、切枪后的 CPU/GPU 占用及稳态帧时间。Addon 代码和 CPU 单测不证明真实 GPU 渲染正确或更快；不声称任何游戏 FPS 提升。
 

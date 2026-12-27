@@ -163,6 +163,7 @@ public class ClientSetupEvent {
         event.registerAbove(DEBUG_TEXT.id(), "kinetic_debug_info", DebugAnimationScreen.getGuiOverlay());
         event.registerAbove(DEBUG_TEXT.id(), "kinetic_extra_player", new ExtraPlayerScreen());
         event.registerAbove(DEBUG_TEXT.id(), "kinetic_loading_state", new LoadingStateScreen());
+        event.registerAbove(DEBUG_TEXT.id(), "kinetic_play_dead_hud", new com.kinetic.client.gui.overlay.PlayDeadHudOverlay());
     }
 
     /**

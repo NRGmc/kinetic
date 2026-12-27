@@ -412,6 +412,8 @@
   "commands.kinetic.playdead.denied": "已撤销 %s 名玩家的装死权限",
   "commands.kinetic.playdead.status": "%s：允许=%s，阶段=%s",
   "kinetic.playdead.not_allowed": "你没有装死权限",
+  "kinetic.playdead.hud.getting_up": "正在起身中",
+  "kinetic.playdead.hud.prompt": "按 %s 站起",
   "kinetic.playdead.cooldown": "装死切换尚在冷却中",
   "kinetic.playdead.cannot_here": "当前状态不能装死",
   "kinetic.playdead.too_many": "当前装死人数已达上限",

@@ -23,23 +23,23 @@
 
 ## 客户端内存证据采集（Linux/Windows）
 
-启动实际游戏后尽快从独立终端启动采样器，采集已出现的 Java PID；当前采样器不等待尚未创建的进程，因此 sampled peak 可能漏掉启动早期峰值。`VmHWM`/`PeakWorkingSet64` 是进程生命周期峰值，可补充覆盖采样开始前发生的峰值。采样器在目标进程退出后结束，不覆盖现有输出文件；每轮应使用全新的 run-off/run-on 目录或先确认目标 CSV 不存在。若测试 TaCZ 附属模组，请按仓库 `tacz-kinetic-addon/README.md` 设置 `config/kinetic_tacz-client.toml` 的 `rendering.staticGunMesh`，不要在 Kinetic 配置中寻找该项。同时将启动参数 `-Dkinetic.debug.startupMemory=true` 放入该客户端 JVM 参数，并保存 `logs/latest.log`。JVM 快照和 OS 进程内存必须分开分析；固定 Minecraft/Java/显卡驱动、分辨率、资源包、枪械、附件、地图、视角与采样时长。记录首次启动/首次持枪及热缓存状态，不要将 llvmpipe 样本当成硬件 GPU 性能数据。
+启动实际游戏后尽快从独立终端启动采样器，采集已出现的 Java PID；当前采样器不等待尚未创建的进程，因此 sampled peak 可能漏掉启动早期峰值。`VmHWM`/`PeakWorkingSet64` 是进程生命周期峰值，可补充覆盖采样开始前发生的峰值。采样器在目标进程退出后结束，不覆盖现有输出文件；每轮应使用全新的 run-off/run-on 目录或先确认目标 CSV 不存在。若测试已迁出的 TaCZ 静态网格 addon，请按其独立仓库说明设置 `config/kinetic_tacz-client.toml` 的 `rendering.staticGunMesh`，不要在 Kinetic 配置中寻找该项。同时将启动参数 `-Dkinetic.debug.startupMemory=true` 放入该客户端 JVM 参数，并保存 `logs/latest.log`。JVM 快照和 OS 进程内存必须分开分析；固定 Minecraft/Java/显卡驱动、分辨率、资源包、枪械、附件、地图、视角与采样时长。记录首次启动/首次持枪及热缓存状态，不要将 llvmpipe 样本当成硬件 GPU 性能数据。
 
 Linux：客户端启动后立即用 `pgrep -n -f 'net.minecraft.client.main.Main|ModLauncher'` 或 `ps` 查找并人工确认最终 Java PID，随后启动采样器，避免采到 Gradle/launch wrapper。每秒记录 RSS、进程生命周期峰值 RSS（`VmHWM`）、私有页（`smaps_rollup`）和 swap：
 
 ```bash
-# addon rendering.staticGunMesh=false run
+# 独立 addon rendering.staticGunMesh=false run
 scripts/sample-process-memory.sh <java-pid> evidence/run-off/rss.csv 1
-# addon rendering.staticGunMesh=true run
+# 独立 addon rendering.staticGunMesh=true run
 scripts/sample-process-memory.sh <java-pid> evidence/run-on/rss.csv 1
 ```
 
 Windows PowerShell：用任务管理器或 `Get-Process java` 确认 PID；每秒记录 working set、峰值 working set、private bytes 和 paged bytes：
 
 ```powershell
-# addon rendering.staticGunMesh=false run
+# 独立 addon rendering.staticGunMesh=false run
 .\scripts\sample-process-memory.ps1 <java-pid> evidence\run-off\rss.csv 1
-# addon rendering.staticGunMesh=true run
+# 独立 addon rendering.staticGunMesh=true run
 .\scripts\sample-process-memory.ps1 <java-pid> evidence\run-on\rss.csv 1
 ```
 

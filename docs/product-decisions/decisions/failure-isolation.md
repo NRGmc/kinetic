@@ -32,4 +32,4 @@
 
 ### BC.optional-tacz-addon-failure-is-local
 
-- Claim: `kinetic_tacz` 是独立、可移除的客户端性能实验 addon；缺少 Kinetic/TaCZ、TaCZ 版本不匹配、旧版 Kinetic 内置 mesh 冲突或 addon 的 Mixin/缓存失败，必须不注册或停用 addon 专项渲染并保留 TaCZ 原路径，不得阻断游戏启动、Kinetic 动画兼容或世界退出清理。
+- Claim: `kinetic_tacz` 是独立、可移除的客户端性能实验 addon（已迁出 Kinetic 仓库，单独维护）；缺少 Kinetic/TaCZ、TaCZ 版本不匹配、旧版 Kinetic 内置 mesh 冲突或 addon 的 Mixin/缓存失败，必须不注册或停用 addon 专项渲染并保留 TaCZ 原路径，不得阻断游戏启动、Kinetic 动画兼容或世界退出清理。

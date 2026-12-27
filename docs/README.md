@@ -30,7 +30,7 @@
   - [专用服务器启动基线](future/server-boot-baseline.md)
   - [枪械 LOD 裁决材料](future/gun-lod-decision.md)
   - [TaCZ 渲染优化实验与验收背景](future/tacz-render-optimization.md)
-  - 当前独立 TaCZ 附属模组位于 `tacz-kinetic-addon/README.md`；[实机清单](future/tacz-mesh-handoff.md)与[证据矩阵](future/tacz-render-evidence.md)记录本仓验收边界
+  - 独立 TaCZ 静态网格 addon 已迁出 Kinetic 仓库（原 `kinetic_tacz`）；[实机清单](future/tacz-mesh-handoff.md)与[证据矩阵](future/tacz-render-evidence.md)仅保留历史验收边界记录
 
 <a id="subsystem-overviews"></a>
 

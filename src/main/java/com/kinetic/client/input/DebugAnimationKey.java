@@ -3,6 +3,7 @@ package com.kinetic.client.input;
 import com.kinetic.Kinetic;
 import com.kinetic.client.gui.overlay.DebugAnimationScreen;
 import com.kinetic.util.InputCheckUtil;
+import com.kinetic.client.playerragdoll.ClientPlayDeadRagdolls;
 import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.KeyMapping;
 import net.minecraftforge.api.distmarker.Dist;
@@ -27,6 +28,9 @@ public class DebugAnimationKey {
             return;
         }
         if (!InputCheckUtil.isInGame()) {
+            return;
+        }
+        if (ClientPlayDeadRagdolls.isLocalLocked()) {
             return;
         }
         if (event.getAction() == GLFW.GLFW_PRESS && InputCheckUtil.keyIsMatch(event, DEBUG_ANIMATION_KEY)) {

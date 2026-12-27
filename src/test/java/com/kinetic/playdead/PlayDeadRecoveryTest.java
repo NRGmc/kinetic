@@ -55,6 +55,39 @@ class PlayDeadRecoveryTest {
         }
     }
 
+    @Test
+    void getupPassesThroughSittingBeforeStanding() {
+        var sample = new HitPoseSample(20, Vec3.ZERO, Vec3.ZERO, 0, 0, 0,
+                ProjectilePlayerHitQuery.SupportedPose.STANDING, STEVE, null,
+                0.0, false, false, false);
+        PlayDeadBodyPose body = PlayDeadBodyPose.capture(HitPoseFactory.captureBonePose(sample));
+        assertNotNull(body);
+        // 起点模拟仰躺：骨盆绕 X -90°（躯干朝上轴变成 +Z），腿也基本放平。
+        float[] startPositions = body.restPositions.clone();
+        startPositions[0 * 3 + 1] = 0.14f;
+        float[] startRotations = new float[BODIES * 4];
+        for (int i = 0; i < BODIES; i++) {
+            setQuat(startRotations, i * 4, new Quaternionf().rotateX((float) -Math.PI / 2));
+        }
+        float[] positions = new float[BODIES * 3];
+        float[] rotations = new float[BODIES * 4];
+        // 约 45% 进度应是坐起姿态：骨盆明显离开地面但还没到站姿高度，躯干接近竖直。
+        PlayDeadRecovery.step(startPositions, startRotations, body.restPositions,
+                positions, rotations, body.anchorsX, body.anchorsY, body.anchorsZ, 0.45f);
+        assertTrue(positions[1] > 0.2f && positions[1] < body.restPositions[1] - 0.3f,
+                "mid get-up should sit between floor and standing height: " + positions[1]);
+        Quaternionf torso = quat(rotations, 0);
+        Vector3f up = new Vector3f(0f, 1f, 0f).rotate(torso);
+        assertTrue(up.y > 0.8f, "torso must be upright at sitting stage: up.y=" + up.y);
+        assertJointsConnected(positions, rotations, body);
+        // 约 65% 进度应是蹲起：比坐姿高、仍在站姿之下。
+        PlayDeadRecovery.step(startPositions, startRotations, body.restPositions,
+                positions, rotations, body.anchorsX, body.anchorsY, body.anchorsZ, 0.65f);
+        assertTrue(positions[1] > 0.55f && positions[1] < body.restPositions[1],
+                "mid get-up should crouch below standing height: " + positions[1]);
+        assertJointsConnected(positions, rotations, body);
+    }
+
     private static void assertJointsConnected(float[] positions, float[] rotations,
                                               PlayDeadBodyPose body) {
         for (int i = 1; i < BODIES; i++) {

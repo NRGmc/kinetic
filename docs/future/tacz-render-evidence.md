@@ -4,17 +4,17 @@
 
 ## 模块边界
 
-TaCZ 静态网格已拆到 `tacz-kinetic-addon/`，独立 mod id 为 `kinetic_tacz`，独立 JAR 与 `kinetic_tacz-client.toml` 配置。Kinetic 主模组保留原有 TaCZ 动画/状态兼容，不再包含静态 mesh Mixin、缓存或配置。Addon's mixin 插件只在客户端且 Kinetic、TaCZ 均已加载时返回目标 Mixin；发现旧版 Kinetic mesh 类时拒绝注册，避免双重 hook。
+TaCZ 静态网格已拆出并迁出本仓库，独立 mod id 为 `kinetic_tacz`，独立 JAR 与 `kinetic_tacz-client.toml` 配置。Kinetic 主模组保留原有 TaCZ 动画/状态兼容，不再包含静态 mesh Mixin、缓存或配置。Addon's mixin 插件只在客户端且 Kinetic、TaCZ 均已加载时返回目标 Mixin；发现旧版 Kinetic mesh 类时拒绝注册，避免双重 hook。
 
-## Addon 自动验证
+## Addon 自动验证（历史记录）
 
-命令：
+Addon 源码已迁出本仓库，以下命令与数字仅保留为拆分时的历史记录，不再可从 Kinetic 仓库运行：
 
 ```bash
 ./gradlew -p tacz-kinetic-addon test jar verifyAddonIsolation --offline --console=plain
 ```
 
-本次拆分后的 addon 构建和测试通过：`test=20`、0 失败、0 错误、0 跳过；`jar` 与 `verifyAddonIsolation` 也通过。当前 addon JAR `tacz-kinetic-addon-0.1.0-forge+mc1.20.1.jar` SHA-256 为 `d8df526b00585293ae5cbc22d3b441e6f90403b91d2281363c3a4ac02f4bc338`。隔离任务验证 addon JAR 不包含 Kinetic 主模组类、TaCZ 类或 MixinExtras 类，并验证 manifest/refmap 元数据；配置回归也确认 `rendering.staticGunMesh` 默认开启。真实客户端 Mixin apply 尚未运行。
+拆分时 addon 构建和测试通过：`test=20`、0 失败、0 错误、0 跳过；`jar` 与 `verifyAddonIsolation` 也通过。当前 addon JAR `tacz-kinetic-addon-0.1.0-forge+mc1.20.1.jar` SHA-256 为 `d8df526b00585293ae5cbc22d3b441e6f90403b91d2281363c3a4ac02f4bc338`。隔离任务验证 addon JAR 不包含 Kinetic 主模组类、TaCZ 类或 MixinExtras 类，并验证 manifest/refmap 元数据；配置回归也确认 `rendering.staticGunMesh` 默认开启。真实客户端 Mixin apply 尚未运行。
 
 Addon 的自动测试覆盖：
 
@@ -31,7 +31,7 @@ Addon 的自动测试覆盖：
 
 ## 仍必须在真实客户端完成
 
-使用 Forge 1.20.1 + TaCZ 1.2.0-hotfix + 已拆分的 Kinetic 与 addon：
+使用 Forge 1.20.1 + TaCZ 1.2.0-hotfix + 已拆分的 Kinetic 与独立仓库 addon：
 
 1. 使用支持的硬件 OpenGL vanilla-buffer renderer，以 addon 的 `rendering.staticGunMesh=false/true` 分开跑性能 A/B。
 2. 记录主菜单、进世界、首次持枪、多枪预热的首帧/稳态 frame time、1% low、CPU/GPU frame time。

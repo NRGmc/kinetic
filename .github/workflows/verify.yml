@@ -65,12 +65,6 @@ jobs:
           LC_ALL: C.UTF-8
         run: ./gradlew build --console=plain
 
-      - name: Build and test TaCZ addon
-        env:
-          LANG: C.UTF-8
-          LC_ALL: C.UTF-8
-        run: ./gradlew -p tacz-kinetic-addon test jar verifyAddonIsolation --console=plain
-
       - name: Upload test results on failure
         if: failure()
         uses: actions/upload-artifact@v4
@@ -87,12 +81,4 @@ jobs:
         with:
           name: kinetic-jar
           path: build/libs/kinetic-*.jar
-          if-no-files-found: error
-
-      - name: Upload TaCZ addon jar
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: tacz-kinetic-addon
-          path: tacz-kinetic-addon/build/libs/tacz-kinetic-addon-*.jar
           if-no-files-found: error

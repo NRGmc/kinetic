@@ -32,7 +32,7 @@
 
 | 联动内容 | 外部内容职责 | KINETIC 职责 |
 |---|---|---|
-| TaCZ | 枪械模型、特效及枪械玩法 | KINETIC 保留持枪、开枪、匍匐等角色动画与状态适配；纯渲染性能实验由独立可选 `kinetic_tacz` addon 承载，缺失/不兼容时不改变 TaCZ 原路径；玩家弹道命中仅按 [TaCZ 专项契约](visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox) 执行 |
+| TaCZ | 枪械模型、特效及枪械玩法 | KINETIC 保留持枪、开枪、匍匐等角色动画与状态适配；纯渲染性能实验由已迁出本仓库的独立可选 `kinetic_tacz` addon 承载，缺失/不兼容时不改变 TaCZ 原路径；玩家弹道命中仅按 [TaCZ 专项契约](visual-gameplay-boundary.md#bctacz-player-bullet-model-hitbox) 执行 |
 | LesRaisins Tactical | 近战、投掷物与角色动画 | LR `0.4.4` 的玩家投掷物直接命中仅按 [LR 专项契约](visual-gameplay-boundary.md#bclr-throwable-player-model-hitbox) 执行；未列出的 LR 版本与命中路径不由此推定 |
 | SlashBlade | 太刀模型、攻击特效及武器玩法 | 提供连招动画 |
 | Sophisticated Backpacks | 背包模型及背包玩法 | 接入背包渲染 |

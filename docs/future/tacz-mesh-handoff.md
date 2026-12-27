@@ -1,10 +1,10 @@
 # Kinetic TaCZ Mesh Addon：实机验证清单
 
-静态网格优化已从 Kinetic 主模组拆出，独立工程位于 [`tacz-kinetic-addon`](../../tacz-kinetic-addon/README.md)，发布 mod id 为 `kinetic_tacz`。它不包含 Kinetic 内部类；Kinetic 仍保留 TaCZ 的枪械状态、换弹和角色动画兼容，但不再内置静态网格 Mixin。
+静态网格优化已从 Kinetic 主模组拆出并迁出本仓库，发布 mod id 为 `kinetic_tacz`，现于独立仓库维护。它不包含 Kinetic 内部类；Kinetic 仍保留 TaCZ 的枪械状态、换弹和角色动画兼容，但不再内置静态网格 Mixin。
 
 ## 安装与配置
 
-同时安装 Kinetic、TaCZ 1.2.0-hotfix 和 `tacz-kinetic-addon`。Addon 默认开启，配置文件为 `config/kinetic_tacz-client.toml`：
+同时安装 Kinetic、TaCZ 1.2.0-hotfix 与已迁出的静态网格 addon。Addon 默认开启，配置文件为 `config/kinetic_tacz-client.toml`：
 
 ```toml
 [rendering]
@@ -34,4 +34,4 @@ Addon 在 TaCZ `BedrockModel#render` 中只接管单个 `BedrockPart#render` 的
 
 ## 自动验证边界
 
-独立 addon 的 `./gradlew -p tacz-kinetic-addon test jar verifyAddonIsolation --offline --console=plain` 已通过；它覆盖顶点格式、空间等价、状态指纹、闸门、队列和清理 helper，并检查 JAR 不打入 Kinetic 内部类。该回归不证明真实客户端 Mixin apply、视觉正确性或 GPU/FPS 收益。
+独立 addon 已迁出本仓库；其构建、测试与隔离校验命令转移到 addon 仓库维护。该历史回归不证明真实客户端 Mixin apply、视觉正确性或 GPU/FPS 收益。

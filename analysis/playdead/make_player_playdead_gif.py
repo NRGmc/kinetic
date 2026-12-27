@@ -64,7 +64,7 @@ CAPTION = {
     "standing": "站立 · 按 Alt+G 装死",
     "ragdoll": "装死 · 服务端 Jolt 15 刚体 20 Hz · t={t:.1f}s",
     "lying": "装死静止 · 再按 Alt+G（或撤权）起身",
-    "recovery": "起身 · 服务端 12 tick 分肢错峰恢复",
+    "recovery": "起身 · 服务端 30 tick 躺→坐→蹲→站",
     "recovered": "恢复站立",
 }
 HEADER = ("KINETIC 玩家布娃娃 · 装死/起身 · 真实皮肤离线渲染（非客户端录屏）"
@@ -446,7 +446,9 @@ def main() -> None:
             ("ragdoll", 19, "装死 t=1.0s"),
             ("ragdoll", 49, "装死 t=2.5s"),
             ("lying", 0, "装死静止"),
-            ("recovery", 5, "起身中"),
+            ("recovery", 4, "起身·坐起"),
+            ("recovery", 14, "起身·蹲起"),
+            ("recovery", 22, "起身·站起"),
             ("recovered", 0, "恢复站立")):
         picks.append((stage, occurrence, label))
     stage_index = {}

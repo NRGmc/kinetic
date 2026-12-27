@@ -1,6 +1,7 @@
 package com.kinetic.client.compat.realcamera;
 
 import com.kinetic.capability.PlayerAnimatableCapability;
+import com.kinetic.client.playerragdoll.ClientPlayDeadRagdolls;
 import com.kinetic.capability.PlayerAnimatableCapabilityProvider;
 import com.kinetic.client.event.RegisterEntityRenderersEvent;
 import com.kinetic.geckolib3.core.util.Color;
@@ -104,6 +105,11 @@ public final class RealCameraBindSource {
     public static Source resolve(Minecraft minecraft, float partialTick) {
         Entity cameraEntity = minecraft.getCameraEntity();
         if (!(cameraEntity instanceof AbstractClientPlayer player)) {
+            return null;
+        }
+        // 装死/起身期间相机由装死状态机绑定到服务端头部刚体；真实相机必须让位，
+        // 否则它会按活体玩家模型再绑一次并覆盖，或把相机留在站立头部。
+        if (ClientPlayDeadRagdolls.isLocalLocked()) {
             return null;
         }
 
