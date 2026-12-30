@@ -76,7 +76,9 @@ public final class MovementAnimationState {
         if (hasLastPosition) {
             double dx = x - lastX;
             double dz = z - lastZ;
-            speedSqr = dx * dx + dz * dz;
+            // A low frame rate or distance tier can skip several simulation ticks.
+            double elapsed = Math.max(1L, (long) tick - lastSampleTick);
+            speedSqr = (dx * dx + dz * dz) / (elapsed * elapsed);
         }
         lastX = x;
         lastZ = z;
@@ -96,7 +98,10 @@ public final class MovementAnimationState {
             return;
         }
         jumpStyle = jumpLatch.observe(onGround, inWater, horizontalSpeedSqr);
-        airTicks = onGround || inWater || riding ? 0 : airTicks + 1;
+        // Only count a gap when both samples were airborne. Takeoff time is otherwise unknown.
+        long elapsed = airTicks == 0 ? 1 : Math.max(1L, (long) tick - lastSampleTick);
+        airTicks = onGround || inWater || riding ? 0
+                : (int) Math.min(Integer.MAX_VALUE, airTicks + elapsed);
         // 骑乘时玩家的"冲刺"是载具在动，不是他在跑；交给载具动画。
         sprinting = onGround && !inWater && !riding
                 && advanceSprint(sprinting, horizontalSpeedSqr);

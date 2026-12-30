@@ -1,6 +1,7 @@
 package com.kinetic.capability;
 
 import com.kinetic.Kinetic;
+import com.kinetic.client.animation.RemoteMotion;
 import com.kinetic.client.compat.FirstPersonCompat;
 import com.kinetic.client.compat.bettercombat.BetterCombatCompat;
 import com.kinetic.client.entity.CustomPlayerEntity;
@@ -31,6 +32,11 @@ public final class PlayerAnimatableCapability extends CustomPlayerEntity {
             FirstPersonCompat.isInstalled() || BetterCombatCompat.isInstalled();
 
     private final ClientRoamingSession roamingSession;
+    private final RemoteMotion remoteMotion = new RemoteMotion();
+
+    public RemoteMotion remoteMotion() {
+        return remoteMotion;
+    }
 
     /**
      * 实体类型在实例存活期间不会改变，逐帧 {@code instanceof} 没有意义。
@@ -141,6 +147,7 @@ public final class PlayerAnimatableCapability extends CustomPlayerEntity {
     @Override
     protected void resetGeoModel() {
         roamingSession.geoModelReset();
+        remoteMotion.reset();
         super.resetGeoModel();
     }
 

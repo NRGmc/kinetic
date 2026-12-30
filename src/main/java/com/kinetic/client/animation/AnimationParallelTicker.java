@@ -66,8 +66,9 @@ public class AnimationParallelTicker {
                 }
             }
 
-            animatable.beginAsyncUpdate(partialTick);
-            TASK_LIST.add(animatable);
+            if (animatable.scheduleAsyncUpdate(partialTick)) {
+                TASK_LIST.add(animatable);
+            }
         }
     }
 

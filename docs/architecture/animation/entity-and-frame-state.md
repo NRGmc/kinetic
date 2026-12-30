@@ -81,11 +81,17 @@ Quick Skin 是可选依赖。它文档化的 `SkinApplicationListener` 是单槽
 门禁作用于 `AnimationProcessor.tickAnimation`（controller 状态机、关键帧采样与 Molang 求值）、`physicsManager.update` 以及 `pre/postAnimationSetup`。它刻意<b>不</b>作用于：
 
 - 头部朝向：`CustomHumanoidEntity.codeAnimation` 每个渲染帧都用实时 `headPitch` / `netHeadYaw` 重写 locator 旋转，只有基准旋转读数按门禁缓存；此前把整个头部跟踪纳入门禁会冻结转头，已回退。
-- `ModelState::Extract`：native 骨骼姿态变换仍每个渲染帧执行一次，求值频率上限<b>不</b>减少这部分工作，见[动画已知问题](../../status/known-issues/animation.md#求值频率与逐帧缓存)。
+- `ModelState::Extract`：可见实体仍每个渲染帧执行一次；隐藏的远端玩家在两次求值之间复用上一份 `mainRenderData`，因此只减少隐藏态的 Extract，见[动画已知问题](../../status/known-issues/animation.md#求值频率与逐帧缓存)。
 
 动画<b>速度</b>不受影响：`seekTime` 在门禁之前按累计逻辑时间推进，采样位置只是 `seekTime` 的纯函数，采样时刻之前的关键帧事件都会触发。`RateLimiter.request()` 每帧只调用一次并返回布尔值，因此结构上每帧至多求值一次，没有也不需要加入滞后（hysteresis）。
 
 `AnimationParallelTicker` 会在正式 draw 前预调度符合条件的 `level` entity。`AnimationEvent` 携带 `partialTick`、`RenderContext` 和 `entity` 动画数据，但不会冻结查询所读的全部对象。每个 `entity` 同一时刻只允许一个动画任务；渲染消费、换模和释放都必须等待该任务完成。
+
+### 隐藏远端玩家的延迟调度
+
+预调度并不保证每个远端玩家每渲染帧都进入 worker：`CustomEntity.scheduleAsyncUpdate` 对 `RemotePlayer` 调用 `AnimatableEntity.canDeferHiddenFrame`，当该实体上一帧未渲染、已有 `mainRenderData`、不是可变上下文/预览、且 `RateLimiter.due`（只探测不消费）显示本帧未到采样时刻时，跳过这一帧的预调度。此时不推进任何动画时间，`mainRenderData` 沿用上次值（最多滞后一个采样间隔）。
+
+如果同帧随后确实要绘制（例如刚从屏幕外进入视野），同步 `update` 路径会捕获 Curios 快照并调用 `resumeHiddenAnimation` 立即安排一次求值，不重放错过的 tick；若仍未绘制，则继续等待下一个到期帧。首个渲染帧按可见处理（使用前景档位），`lastFrameRendered` 在可见性变化时立即失效按 tick 缓存的频率档。隐藏期间 `mainRenderData` 可能不是逐帧数据，只读消费者不能假设它每帧刷新。
 
 ## Canonical 与 mutable 输出
 

@@ -288,6 +288,27 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
         return ClientTickEvent.getAnimationRefreshRate();
     }
 
+    /** A deferred entity just entered the view. Evaluate immediately without
+     * replaying missed ticks or resetting animation/controller time. */
+    protected final void resumeHiddenAnimation() {
+        lastFrameRendered = true;
+        currentFrameRendered = true;
+        cachedFrameRateLimitTick = Integer.MIN_VALUE;
+        rateLimiter.reset();
+    }
+
+    /** Called on the render thread after joining the previous worker. Do not advance
+     * the clock here. A real draw later this frame still goes through update(). */
+    protected final boolean canDeferHiddenFrame(float partialTicks) {
+        if (currentFrameRendered || lastFrameRendered || lastMutableRender || previewEntity
+                || mainRenderData == null || manager.startTick < 0 || partialTicks == 1f) {
+            return false;
+        }
+        float frame = entity.tickCount + partialTicks;
+        float delta = frame - manager.startTick - manager.lastTick;
+        return !rateLimiter.due((seekTime + Math.max(0f, delta)) / 20f, getFrameRateLimit());
+    }
+
     public @Nullable GeoRenderData update(float partialTicks) {
         return update(partialTicks, resolveRenderContext(RenderUtil.extractRenderContext()));
     }
@@ -331,8 +352,8 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
     /**
      * 最近一次「关卡（immutable）」上下文烘焙出来的渲染数据。
      *
-     * <p>{@code AnimationParallelTicker#scheduleAll} 每帧都会以 {@code levelImmutable()} 上下文调用一次
-     * {@link #update}，因此这份数据对每个活跃实体都是逐帧更新的，不依赖它本帧是否真的被画出来。
+     * <p>本地玩家保持逐帧更新。离屏远端玩家在两次动画采样之间可以复用最近一次数据，
+     * 实际重新绘制时由同步路径补齐。
      *
      * <p>只读消费者（例如真实相机绑定）用它拿到当前动画姿态下的骨骼矩阵；返回 {@code null} 表示模型
      * 还没烘焙过。不要在渲染线程之外读取。
@@ -448,8 +469,14 @@ public abstract class AnimatableEntity<TEntity extends Entity> {
             currentFrameTicked = false;
             currentFrameShouldTick = false;
             lastFrameTime = frameTime;
+            // The first pose has no previous visibility sample. Keep the initial
+            // foreground budget so the reset limiter can evaluate it immediately.
+            boolean visible = mainRenderData == null || currentFrameRendered;
+            if (lastFrameRendered != visible) {
+                cachedFrameRateLimitTick = Integer.MIN_VALUE;
+            }
+            lastFrameRendered = visible;
             rateLimiter.setLimit(getFrameRateLimit());
-            lastFrameRendered = currentFrameRendered;
             currentFrameExtracted = false;
             currentFrameRendered = false;
         } else {

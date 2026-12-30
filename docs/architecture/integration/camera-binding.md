@@ -77,7 +77,7 @@ KINETIC 不修改相机，也不改弹道，只移动 TaCZ 自己画的准星：
 | 字段 | 为什么需要 |
 |---|---|
 | `renderedTexture` | 本帧**实际**画出来的贴图（已过 `SpecialPlayerRenderEvent` 覆盖链）。`GeoRenderData.texture` 是能力自身贴图（内置 Steve/Alex 模型自带 `gsl.png` / `tartaric_acid.png`），拿它去匹配 `minecraft:textures/entity/player/...` 永远匹配不上，皮肤类模组也会被绕过 |
-| `modelState`（既有） | 本帧 `levelImmutable()` 上下文烘焙出的几何与逐骨骼姿态；`AnimationParallelTicker` 每帧都会刷新它，因此不依赖该实体本帧是否真的被画出来 |
+| `modelState`（既有） | `levelImmutable()` 上下文烘焙出的几何与逐骨骼姿态；本地玩家由 `AnimationParallelTicker` 每帧刷新。隐藏的远端玩家可能按隐藏求值频率复用上一份数据，因此不能把“它没被画”当成“数据逐帧新鲜” |
 
 两条来源的目标空间不同：
 

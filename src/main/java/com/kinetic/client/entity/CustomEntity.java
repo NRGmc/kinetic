@@ -26,6 +26,7 @@ import com.kinetic.util.Closeable;
 import com.kinetic.util.ThreadTools;
 import com.kinetic.util.UnsafeUtil;
 import com.mojang.blaze3d.systems.RenderSystem;
+import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import org.jetbrains.annotations.Nullable;
@@ -257,8 +258,22 @@ public abstract class CustomEntity<T extends Entity> extends AnimatableEntity<T>
         }
     }
 
+    private boolean deferredHiddenFrame;
+
+    public boolean scheduleAsyncUpdate(final float partialTicks) {
+        if (asyncTask != null) waitForAsyncUpdate();
+        deferredHiddenFrame = entity instanceof RemotePlayer
+                && canDeferHiddenFrame(partialTicks);
+        if (deferredHiddenFrame) {
+            return false;
+        }
+        beginAsyncUpdate(partialTicks);
+        return true;
+    }
+
     public void beginAsyncUpdate(final float partialTicks) {
         waitForAsyncUpdate();
+        deferredHiddenFrame = false;
         if (entity instanceof LivingEntity livingEntity) {
             // Curios 的 ItemStackHandler 不是线程安全的：在渲染线程捕获 worker 需要的装备事实。
             CuriosCompat.captureSnapshot(livingEntity);
@@ -286,6 +301,13 @@ public abstract class CustomEntity<T extends Entity> extends AnimatableEntity<T>
         }
         waitForAsyncUpdate();
         checkModelUpdate();
+        if (deferredHiddenFrame && entity instanceof LivingEntity living) {
+            CuriosCompat.captureSnapshot(living);
+            if (resolvedContext.immutable()) {
+                resumeHiddenAnimation();
+            }
+            deferredHiddenFrame = false;
+        }
         return super.update(partialTicks, resolvedContext);
     }
 

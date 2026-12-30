@@ -12,6 +12,7 @@ import com.kinetic.util.PersonView;
 import com.kinetic.util.RenderUtil;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.client.player.RemotePlayer;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.client.event.RenderPlayerEvent;
@@ -45,12 +46,36 @@ public class ReplacePlayerRenderEvent {
             var ctx = RenderUtil.extractRenderContext();
             if (cap.isInitializedAndEnabled()) {
                 if (shouldDrawSelfModel(cap, playerSelf)) {
-                    Gd656PeekRenderCompat.applyMissingLegacyTilt(event.getPoseStack(),
-                            event.getEntity(), event.getPartialTick());
-                    event.setCanceled(true);
-                    RegisterEntityRenderersEvent.getPlayerRenderer().render(
-                            event.getEntity(), event.getEntity().getYRot(), event.getPartialTick(),
-                            event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight());
+                    var stack = event.getPoseStack();
+                    var motion = cap.remoteMotion();
+                    float partial = event.getPartialTick();
+                    boolean world = ctx.level() && !ctx.inventory() && !ctx.paperDoll() && !ctx.offScreen();
+                    boolean adjust = false;
+                    if (world && playerRender instanceof RemotePlayer remote) {
+                        if (!remote.onGround() || remote.isPassenger() || remote.isSleeping()
+                                || remote.isDeadOrDying() || remote.isFallFlying()
+                                || Math.abs(remote.getY() - remote.yOld) > 0.5) {
+                            motion.reset();
+                        } else {
+                            motion.sample(remote.tickCount, remote.getX() - remote.xOld,
+                                    remote.getZ() - remote.zOld);
+                            adjust = motion.x(partial) != 0 || motion.z(partial) != 0;
+                        }
+                    }
+                    if (adjust) {
+                        stack.pushPose();
+                        stack.translate(motion.x(partial), 0, motion.z(partial));
+                    }
+                    try {
+                        Gd656PeekRenderCompat.applyMissingLegacyTilt(event.getPoseStack(),
+                                event.getEntity(), event.getPartialTick());
+                        event.setCanceled(true);
+                        RegisterEntityRenderersEvent.getPlayerRenderer().render(
+                                event.getEntity(), event.getEntity().getYRot(), event.getPartialTick(),
+                                event.getPoseStack(), event.getMultiBufferSource(), event.getPackedLight());
+                    } finally {
+                        if (adjust) stack.popPose();
+                    }
                 }
             }
         });

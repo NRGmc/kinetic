@@ -15,6 +15,11 @@ public class RateLimiter {
         interval = 1f / limitPerSec;
     }
 
+    /** Non-consuming scheduling probe. Match request's float arithmetic exactly. */
+    public boolean due(float time, int limitPerSec) {
+        return aggregate + (time - lastRequestTime) >= 1f / limitPerSec;
+    }
+
     public boolean request(float time) {
         aggregate += time - lastRequestTime;
         lastRequestTime = time;

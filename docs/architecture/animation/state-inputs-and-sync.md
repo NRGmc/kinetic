@@ -33,6 +33,12 @@ flowchart LR
 
 Roaming 随 PlayerState FULL/DELTA 的到达机会累积；消息没有 revision、ACK、重放或顺序保证，合法遗漏、重复与延迟可造成投影漂移。`kinetic.sync` 是瞬时事件，产品边界见[script-sync](../../product-decisions/decisions/script-sync.md)，消息限制见[当前协议](../../standards/protocol-v1/README.md)。
 
+## 远端移动与位移时序
+
+`MovementAnimationState` 用逐 tick 位移判定行走、冲刺与滞空。采样被跳帧或距离档降频跨过多个 tick 时，水平速度按 `tick - lastSampleTick` 归一化，滞空 tick 也按同一 `elapsed` 累加（起跳首帧固定为 1）；否则慢走会被误判成冲刺，长滞空会被低估成跳弧。
+
+远端玩家在两次位置同步之间的插值由原版 `xOld/xO` 完成；当已有稳定移动速度、只停顿 1–2 tick、且下一 tick 位移超过稳定速度的 `1.35` 倍时，`RemoteMotion` 会在渲染平移上追加最多 `0.0625` 格、分两帧摊还的反向补偿，以抹平 20 Hz 位置更新造成的短台阶。传送（单 tick 位移 `> 0.65` 格）、长停顿、速度未知（`< 0.04` 格/tick）、空中/骑乘/睡眠/死亡/鞘翅与纵向跳变都会重置状态；它不预测未来，不修改服务端位置或命中形状，只用于世界上下文里远端玩家的模型平移。
+
 ## Roaming
 
 Roaming 是模型作用域内、可跨帧和 controller 使用的一组 float 变量，通过 `v.roaming` 暴露给 Molang。加载期为每个 target 解析出 struct 定义，entity 侧持有对应的 `LocalRoamingStruct`／`RemoteRoamingStruct` 实例状态。
