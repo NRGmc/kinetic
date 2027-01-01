@@ -195,6 +195,10 @@ public final class PlayDeadService {
         cap.setAllowed(allowed);
         if (!allowed && player instanceof ServerPlayer serverPlayer) {
             forceRecovery(serverPlayer, true);
+            // 权限撤销也可能发生在服务端已经恢复、但客户端还停留在旧锁定的情况
+            // （例如旧实现丢弃了模型会话门控下的 ALIVE）。按当前阶段完整同步：
+            // ALIVE 只发状态解除锁定；RAGDOLL/RECOVERING 带一份初始帧补建模型。
+            syncTo(serverPlayer, serverPlayer);
         }
         return true;
     }
@@ -362,11 +366,19 @@ public final class PlayDeadService {
             return;
         }
         long now = player.level().getGameTime();
-        lockPlayer(player, session);
-        if (cap.phase() == PlayDeadCapability.Phase.RAGDOLL) {
-            tickRagdoll(player, session, now);
-        } else if (cap.phase() == PlayDeadCapability.Phase.RECOVERING) {
-            tickRecovery(player, cap, session, now);
+        try {
+            lockPlayer(player, session);
+            if (cap.phase() == PlayDeadCapability.Phase.RAGDOLL) {
+                tickRagdoll(player, session, now);
+            } else if (cap.phase() == PlayDeadCapability.Phase.RECOVERING) {
+                tickRecovery(player, cap, session, now);
+            }
+        } catch (RuntimeException failure) {
+            // 物理或恢复异常必须优先解除控制锁：把玩家留在装死/起身状态会永久锁住
+            // 输入和相机，直到重生。这里只关闭会话并广播 ALIVE，不把异常抛回主线程。
+            Kinetic.LOGGER.warn("[play dead] tick failed for {}; restoring ALIVE",
+                    player.getScoreboardName(), failure);
+            abortSession(player, cap, session, now);
         }
     }
 
@@ -419,9 +431,14 @@ public final class PlayDeadService {
 
     private static void finishRecovery(ServerPlayer player, PlayDeadCapability cap,
                                        Session session, long now) {
-        if (player.connection != null) {
-            player.connection.teleport(player.getX(), player.getY(), player.getZ(),
-                    session.yaw, session.pitch);
+        try {
+            if (player.connection != null) {
+                player.connection.teleport(player.getX(), player.getY(), player.getZ(),
+                        session.yaw, session.pitch);
+            }
+        } catch (RuntimeException failure) {
+            Kinetic.LOGGER.debug("[play dead] final rotation sync failed for {}",
+                    player.getName().getString(), failure);
         }
         cap.setPhase(PlayDeadCapability.Phase.ALIVE);
         cap.setNextToggleTick(now + EXIT_COOLDOWN_TICKS);
@@ -431,6 +448,21 @@ public final class PlayDeadService {
             session.simulation.close();
         } catch (RuntimeException failure) {
             Kinetic.LOGGER.warn("[play dead] closing ragdoll simulation failed", failure);
+        }
+    }
+
+    /** 异常收尾：必须广播 ALIVE 并移除会话，保证客户端能解除锁。 */
+    private static void abortSession(ServerPlayer player, PlayDeadCapability cap,
+                                     Session session, long now) {
+        cap.setPhase(PlayDeadCapability.Phase.ALIVE);
+        cap.setNextToggleTick(now + EXIT_COOLDOWN_TICKS);
+        broadcastState(player, PlayDeadCapability.Phase.ALIVE);
+        SESSIONS.remove(player.getUUID());
+        HISTORY.remove(player.getUUID());
+        try {
+            session.simulation.close();
+        } catch (RuntimeException failure) {
+            Kinetic.LOGGER.warn("[play dead] closing failed session simulation failed", failure);
         }
     }
 

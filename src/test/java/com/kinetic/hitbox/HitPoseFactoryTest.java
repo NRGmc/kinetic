@@ -120,6 +120,26 @@ class HitPoseFactoryTest {
     }
 
     @Test
+    void missingOptionalGunLayerStillBuildsTheBaseBodyShape() {
+        // 枪械主/覆盖动画是叠加层；资源里没有该动画时，基础姿态仍然必须提供真实受击箱，
+        // 不能因为一个可选的枪械动画缺失就把整组 OBB 判成不可用并退回原版 AABB。
+        HitRig primaryMissing = HitPoseFactory.build(sample(STEVE,
+                ProjectilePlayerHitQuery.SupportedPose.PRONE,
+                "tac:hold:no_such_animation", 0.37, 0, 0, true), true);
+        assertNotNull(primaryMissing);
+        assertTrue(primaryMissing.isBuilt());
+
+        HitPoseSample overlayMissing = new HitPoseSample(20, Vec3.ZERO, Vec3.ZERO,
+                0.0f, 0.0f, 0.0f, 0.0f,
+                ProjectilePlayerHitQuery.SupportedPose.PRONE, STEVE,
+                "tac:climbing:rifle", 0.37, true, false, false,
+                "tac:reload:no_such_animation", 0.1, null, null);
+        HitRig overlayFallback = HitPoseFactory.build(overlayMissing, true);
+        assertNotNull(overlayFallback);
+        assertTrue(overlayFallback.isBuilt());
+    }
+
+    @Test
     void taczShootTimestampIsRelativeToBaseTimestamp() {
         assertEquals(0.02, TaczGunPoseProvider.elapsedShotSeconds(1000L, 900L, 80L), 1e-12);
         assertEquals(0.0, TaczGunPoseProvider.elapsedShotSeconds(1000L, 900L, -1L), 1e-12);

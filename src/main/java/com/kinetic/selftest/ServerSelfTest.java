@@ -62,6 +62,7 @@ public final class ServerSelfTest {
                 }
                 failed += hitShapeChecks();
                 failed += hitboxLayerConfigChecks(server);
+                failed += hitboxModelPolicyChecks(server);
                 failed += arrowEndToEndChecks(server);
                 failed += nearestTargetChecks(server);
                 failed += crowdScenarioCheck(server);
@@ -1238,13 +1239,13 @@ public final class ServerSelfTest {
             Class<?> bulletClass = Class.forName("com.tacz.guns.entity.EntityKineticBullet");
             boolean spawnHook = java.util.Arrays.stream(bulletClass.getDeclaredMethods())
                     .anyMatch(m -> m.getName().contains("useCurrentEyePosition"));
-            boolean historyHook = java.util.Arrays.stream(helper.getDeclaredMethods())
-                    .anyMatch(m -> m.getName().contains("capturePose"));
+            boolean logoutHook = java.util.Arrays.stream(helper.getDeclaredMethods())
+                    .anyMatch(m -> m.getName().contains("clearPose"));
             boolean hitHook = java.util.Arrays.stream(util.getDeclaredMethods())
                     .anyMatch(m -> m.getName().contains("shapePhase"));
-            log("TaCZ 注入体：spawn=" + spawnHook + " history=" + historyHook + " hit=" + hitHook);
+            log("TaCZ 注入体：spawn=" + spawnHook + " logout=" + logoutHook + " hit=" + hitHook);
             failed += check("TaCZ 注入：子弹生成构造器 hook 已应用", spawnHook);
-            failed += check("TaCZ 注入：玩家姿态历史 hook 已应用", historyHook);
+            failed += check("TaCZ 注入：登出清理 hook 已应用", logoutHook);
             failed += check("TaCZ 注入：命中重算 hook 已应用", hitHook);
             Class<?> providerClass = Class.forName("com.kinetic.hitbox.TaczGunPoseProvider");
             boolean providerRegistered = (boolean) providerClass.getMethod("registered").invoke(null);
@@ -1253,6 +1254,7 @@ public final class ServerSelfTest {
 
             for (int i = 0; i < 8; i++) {
                 onTick.invoke(null, target);
+                com.kinetic.hitbox.PlayerPoseHistory.recordCurrent(target);
             }
 
             net.minecraft.world.entity.projectile.Arrow shooter =
@@ -1366,6 +1368,7 @@ public final class ServerSelfTest {
                 level.addFreshEntity(second);
                 for (int i = 0; i < 8; i++) {
                     onTick.invoke(null, second);
+                    com.kinetic.hitbox.PlayerPoseHistory.recordCurrent(second);
                 }
                 Object manyTwo = findMany.invoke(null, shooter, manyTopFrom, manyTopTo);
                 boolean ordered = manyTwo instanceof java.util.List<?> l && l.size() == 2
@@ -1651,10 +1654,13 @@ public final class ServerSelfTest {
                 target.setYHeadRot(0.0f);
                 target.moveTo(0.5, 100.0, 0.5);
                 onTick.invoke(null, target);
+                com.kinetic.hitbox.PlayerPoseHistory.recordCurrent(target);
                 target.moveTo(0.5 + direction[0] * 0.5, 100.0, 0.5 + direction[1] * 0.5);
                 onTick.invoke(null, target);
+                com.kinetic.hitbox.PlayerPoseHistory.recordCurrent(target);
                 target.moveTo(0.5 + direction[0], 100.0, 0.5 + direction[1]);
                 onTick.invoke(null, target);
+                com.kinetic.hitbox.PlayerPoseHistory.recordCurrent(target);
                 var sample = com.kinetic.hitbox.PlayerPoseHistory.at(target, 1);
                 log("TaCZ 历史采样诊断 queued=" + com.kinetic.hitbox.PlayerPoseHistory.queuedSamples(target)
                         + " sample=" + (sample == null ? "null" : sample.position()
@@ -1733,6 +1739,8 @@ public final class ServerSelfTest {
             }
             failed += taczResolverRegressionChecks(level);
             failed += taczGunSyncedOverlayChecks(level);
+            failed += taczLatePoseChecks(level, find, direct);
+            failed += taczRespawnChecks(level, find, direct);
         } catch (Throwable t) {
             log("TaCZ 检查异常：" + t);
             t.printStackTrace();
@@ -1831,6 +1839,341 @@ public final class ServerSelfTest {
             }
         }
         return failed;
+    }
+
+    /**
+     * ParCool 式延时趴姿回归。
+     *
+     * <p>原版/ParCool 在 {@code PlayerTickEvent.END} 的普通优先级里才把玩家设成
+     * {@code Pose.SWIMMING}（TaCZ 自己用 forcedPose，在 tick 中途就生效）。KINETIC 原先在
+     * TaCZ 的 END 钩子里采样、动画时钟也挂在普通优先级，若这些处理器排在 ParCool 前面，
+     * 服务端看到的是站姿/静止帧，客户端看到的却是爬行。这里按真实事件总线注册一个
+     * **后注册**的 NORMAL 监听器来制造同一顺序，断言 END LOWEST 阶段能把样本姿势和
+     * 动画时间修正，并且 TaCZ 历史路径在 AABB 外的脚尖位置命中。
+     */
+    private static int taczLatePoseChecks(ServerLevel level,
+                                          java.lang.reflect.Method find,
+                                          java.lang.reflect.Method direct) {
+        int failed = 0;
+        net.minecraft.world.entity.player.Player target = null;
+        net.minecraft.world.entity.player.Player owner = null;
+        net.minecraft.world.entity.projectile.Arrow arrow = null;
+        LatePoseListener listener = null;
+        try {
+            target = addTaczPoseTarget(level, "LatePoseTarget", 0.5, 360.0, 0.5);
+            owner = addTaczPlayer(level, "LatePoseOwner", 0.5, 330.0, 0.5);
+            ((net.minecraft.server.level.ServerPlayer) owner).latency = 0;
+            arrow = new net.minecraft.world.entity.projectile.Arrow(
+                    net.minecraft.world.entity.EntityType.ARROW, level);
+            arrow.moveTo(0.5, 361.0, -1.0);
+            arrow.setDeltaMovement(0.0, 0.0, 5.0);
+            arrow.setOwner(owner);
+
+            Class.forName("com.tacz.guns.util.HitboxHelper")
+                    .getMethod("onPlayerLoggedOut", net.minecraft.world.entity.player.Player.class)
+                    .invoke(null, target);
+            com.kinetic.hitbox.PlayerPoseHistory.clear(target);
+            target.setPose(net.minecraft.world.entity.Pose.STANDING);
+            target.setSwimming(false);
+            target.setSprinting(false);
+            target.setOnGround(true);
+            target.walkAnimation.setSpeed(0.3F);
+            target.walkAnimation.position(0.37F);
+            target.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            target.refreshDimensions();
+            target.tickCount = 100;
+
+            listener = new LatePoseListener(target);
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.register(listener);
+
+            // tick 1：TaCZ/KINETIC 的 NORMAL handler 先跑，最后注册的监听器才设趴姿。
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                    new net.minecraftforge.event.TickEvent.PlayerTickEvent(
+                            net.minecraftforge.event.TickEvent.Phase.END, target));
+            var first = com.kinetic.hitbox.PlayerPoseHistory.at(target, 0);
+            log("TaCZ 延时趴姿 tick1：pose=" + (first == null ? "null" : first.pose())
+                    + " moving=" + (first == null ? "null" : first.moving())
+                    + " time=" + (first == null ? "null" : first.animationTime()));
+            failed += check("ParCool 式延时趴姿：TaCZ 采样后设 SWIMMING，样本仍修正为卧姿",
+                    first != null
+                            && first.pose() == com.kinetic.hitbox.ProjectilePlayerHitQuery
+                                    .SupportedPose.PRONE);
+
+            // tick 2：模拟下一 tick 开头 updatePlayerPose 把姿态重置回站姿，随后再被设成趴姿。
+            target.setPose(net.minecraft.world.entity.Pose.STANDING);
+            target.refreshDimensions();
+            target.tickCount = 101;
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                    new net.minecraftforge.event.TickEvent.PlayerTickEvent(
+                            net.minecraftforge.event.TickEvent.Phase.END, target));
+            var sample = com.kinetic.hitbox.PlayerPoseHistory.at(target, 0);
+            log("TaCZ 延时趴姿 tick2：pose=" + (sample == null ? "null" : sample.pose())
+                    + " moving=" + (sample == null ? "null" : sample.moving())
+                    + " time=" + (sample == null ? "null" : sample.animationTime())
+                    + " box=" + (sample == null ? "null" : sample.boundingBox()));
+            failed += check("ParCool 式延时趴姿：移动爬行动画时间跨 tick 推进（不归零）",
+                    sample != null && Math.abs(sample.animationTime() - 0.05) < 1.0e-9);
+            if (sample == null) {
+                return failed + 1;
+            }
+            HitRig rig = buildTaczRig(sample, true);
+            failed += check("ParCool 式延时趴姿：卧姿移动形状可用", rig != null && rig.isBuilt());
+            if (rig == null) {
+                return failed + 1;
+            }
+
+            // 只挑腿/脚，且整条沿 X 的射线都落在 TaCZ 历史盒与当前物理盒之外——即
+            // 用户要求测试的“脚尖”这类原版 AABB 不包含、模型形状包含的位置。
+            AABB currentBox = target.getBoundingBox();
+            AABB historyBox = sample.boundingBox();
+            int foot = -1;
+            net.minecraft.world.phys.Vec3 from = null;
+            net.minecraft.world.phys.Vec3 to = null;
+            double farthest = -Double.MAX_VALUE;
+            for (int i = 0; i < rig.boxCount(); i++) {
+                String bone = rig.boxBoneName(i);
+                if (rig.boxPart(i) != HitPart.BODY || bone == null
+                        || !(bone.toLowerCase(java.util.Locale.ROOT).contains("foot")
+                        || bone.toLowerCase(java.util.Locale.ROOT).contains("leg"))) {
+                    continue;
+                }
+                var centre = new double[]{rig.boxCenterX(i), rig.boxCenterY(i), rig.boxCenterZ(i)};
+                var point = taczWorldPoint(sample, centre);
+                var a = new net.minecraft.world.phys.Vec3(target.getX() - 2.0, point.y, point.z);
+                var b = new net.minecraft.world.phys.Vec3(target.getX() + 2.0, point.y, point.z);
+                if (currentBox.clip(a, b).isPresent() || historyBox.clip(a, b).isPresent()) {
+                    continue;
+                }
+                if (point.z > farthest) {
+                    farthest = point.z;
+                    foot = i;
+                    from = a;
+                    to = b;
+                }
+            }
+            failed += check("ParCool 式延时趴姿：找到 AABB 外可打的脚尖/腿段", foot >= 0);
+            if (foot < 0) {
+                log("延时趴姿：未找到盒外脚尖，rig boxes=" + rig.boxCount()
+                        + " current=" + currentBox + " history=" + historyBox);
+                return failed;
+            }
+            boolean vanillaMiss = !historyBox.clip(from, to).isPresent()
+                    && !currentBox.clip(from, to).isPresent();
+            com.kinetic.hitbox.HitShapeProbe.lastBranch = null;
+            com.kinetic.hitbox.HitShapeProbe.lastError = null;
+            Object directHit = direct.invoke(null, arrow, target, from, to);
+            Object shapedHit = find.invoke(null, arrow, from, to);
+            failed += check("ParCool 式延时趴姿：原版/TaCZ AABB 确实打不到脚尖（对照有效）",
+                    vanillaMiss && directHit == null);
+            failed += check("ParCool 式延时趴姿：TaCZ 历史路径在 AABB 外脚尖命中模型",
+                    shapedHit != null && entityOf(shapedHit) == target
+                            && com.kinetic.hitbox.HitShapeProbe.lastError == null);
+        } catch (Throwable t) {
+            log("TaCZ 延时趴姿检查异常：" + t);
+            t.printStackTrace();
+            failed++;
+        } finally {
+            if (listener != null) {
+                net.minecraftforge.common.MinecraftForge.EVENT_BUS.unregister(listener);
+            }
+            if (arrow != null) {
+                arrow.discard();
+            }
+            if (owner != null) {
+                retire(owner);
+            }
+            if (target != null) {
+                com.kinetic.hitbox.PlayerPoseHistory.clear(target);
+                try {
+                    Class.forName("com.tacz.guns.util.HitboxHelper")
+                            .getMethod("onPlayerLoggedOut",
+                                    net.minecraft.world.entity.player.Player.class)
+                            .invoke(null, target);
+                } catch (Throwable ignored) {
+                    // TaCZ 不存在时自检本就不会走到这里。
+                }
+                retire(target);
+            }
+        }
+        return failed;
+    }
+
+    /** 模拟 ParCool 在 END NORMAL 才设置爬行姿态；后注册保证排在已有 NORMAL 处理器之后。 */
+    public static final class LatePoseListener {
+        private final net.minecraft.world.entity.player.Player target;
+
+        public LatePoseListener(net.minecraft.world.entity.player.Player target) {
+            this.target = target;
+        }
+
+        @SubscribeEvent
+        public void onPlayerTick(net.minecraftforge.event.TickEvent.PlayerTickEvent event) {
+            if (event.phase == net.minecraftforge.event.TickEvent.Phase.END
+                    && event.player == target) {
+                target.setPose(net.minecraft.world.entity.Pose.SWIMMING);
+                target.setSwimming(false);
+            }
+        }
+    }
+
+    /**
+     * 死亡/重生回归。KINETIC 使用自己的最终姿态历史：死亡清空，重生后新玩家从空历史
+     * 开始，样本不足时取现存样本；命中帧不和 TaCZ 的私有历史做 AABB/速度对账。
+     * 这里用同 id 的新 FakePlayer 复现服务器重生，断言旧玩家历史已清、新玩家不会
+     * 继承死亡样本，并且 ping=1 时立即用当前卧姿形状命中脚尖。TaCZ 自己的原路径
+     * 仍保留死亡样本，因此此刻打不到新位置的脚尖。
+     */
+    private static int taczRespawnChecks(ServerLevel level,
+                                         java.lang.reflect.Method find,
+                                         java.lang.reflect.Method direct) {
+        int failed = 0;
+        net.minecraft.world.entity.player.Player oldTarget = null;
+        net.minecraft.world.entity.player.Player newTarget = null;
+        net.minecraft.world.entity.player.Player owner = null;
+        net.minecraft.world.entity.projectile.Arrow arrow = null;
+        try {
+            Class<?> helperClass = Class.forName("com.tacz.guns.util.HitboxHelper");
+            oldTarget = addTaczPoseTarget(level, "RespawnOld", 0.5, 400.0, 0.5);
+            owner = addTaczPlayer(level, "RespawnOwner", 0.5, 380.0, 0.5);
+            ((net.minecraft.server.level.ServerPlayer) owner).latency = 50;
+            arrow = new net.minecraft.world.entity.projectile.Arrow(
+                    net.minecraft.world.entity.EntityType.ARROW, level);
+            arrow.moveTo(5.5, 401.0, -1.0);
+            arrow.setDeltaMovement(0.0, 0.0, 5.0);
+            arrow.setOwner(owner);
+            helperClass.getMethod("onPlayerLoggedOut",
+                    net.minecraft.world.entity.player.Player.class).invoke(null, oldTarget);
+            com.kinetic.hitbox.PlayerPoseHistory.clear(oldTarget);
+            prepRespawnTarget(oldTarget, 100);
+            for (int i = 0; i < 2; i++) {
+                oldTarget.tickCount = 100 + i;
+                oldTarget.setPose(net.minecraft.world.entity.Pose.SWIMMING);
+                oldTarget.refreshDimensions();
+                net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                        new net.minecraftforge.event.TickEvent.PlayerTickEvent(
+                                net.minecraftforge.event.TickEvent.Phase.END, oldTarget));
+            }
+
+            oldTarget.setHealth(0.0F);
+            oldTarget.tickCount = 102;
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                    new net.minecraftforge.event.TickEvent.PlayerTickEvent(
+                            net.minecraftforge.event.TickEvent.Phase.END, oldTarget));
+            failed += check("重生：死亡 tick 后 KINETIC 姿态历史清空",
+                    com.kinetic.hitbox.PlayerPoseHistory.at(oldTarget, 0) == null);
+
+            // 旧实体被移除；新 ServerPlayer 使用同一个实体 id（vanilla respawn 行为）。
+            retire(oldTarget);
+            newTarget = taczSurvivalPlayer(level, "RespawnNew", 5.5, 400.0, 0.5);
+            newTarget.setPose(net.minecraft.world.entity.Pose.SWIMMING);
+            newTarget.setSwimming(false);
+            newTarget.setOnGround(true);
+            newTarget.walkAnimation.setSpeed(0.3F);
+            newTarget.walkAnimation.position(0.37F);
+            newTarget.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            newTarget.refreshDimensions();
+            newTarget.setId(oldTarget.getId());
+            level.addFreshEntity(newTarget);
+            prepRespawnTarget(newTarget, 200);
+
+            newTarget.tickCount = 201;
+            newTarget.setPose(net.minecraft.world.entity.Pose.SWIMMING);
+            newTarget.refreshDimensions();
+            net.minecraftforge.common.MinecraftForge.EVENT_BUS.post(
+                    new net.minecraftforge.event.TickEvent.PlayerTickEvent(
+                            net.minecraftforge.event.TickEvent.Phase.END, newTarget));
+            var live = com.kinetic.hitbox.PlayerPoseHistory.at(newTarget, 0);
+            var historical = com.kinetic.hitbox.PlayerPoseHistory.at(newTarget, 1);
+            log("重生 tick1：pose=" + (live == null ? "null" : live.pose())
+                    + " historicalPose=" + (historical == null ? "null"
+                            : historical.pose())
+                    + " liveBox=" + (live == null ? "null" : live.boundingBox()));
+            failed += check("重生：新玩家的 KINETIC 历史不继承旧玩家或死亡样本",
+                    historical != null && historical.pose()
+                            == com.kinetic.hitbox.ProjectilePlayerHitQuery
+                            .SupportedPose.PRONE);
+            HitRig rig = buildTaczRig(live, true);
+            failed += check("重生：当前卧姿形状可用", rig != null && rig.isBuilt());
+            if (rig != null) {
+                AABB current = newTarget.getBoundingBox();
+                int foot = -1;
+                net.minecraft.world.phys.Vec3 from = null;
+                net.minecraft.world.phys.Vec3 to = null;
+                for (int b = 0; b < rig.boxCount(); b++) {
+                    String bone = rig.boxBoneName(b);
+                    if (rig.boxPart(b) != HitPart.BODY || bone == null
+                            || !(bone.toLowerCase(java.util.Locale.ROOT).contains("foot")
+                            || bone.toLowerCase(java.util.Locale.ROOT).contains("leg"))) {
+                        continue;
+                    }
+                    var point = taczWorldPoint(live,
+                            new double[]{rig.boxCenterX(b), rig.boxCenterY(b),
+                                    rig.boxCenterZ(b)});
+                    var a = new net.minecraft.world.phys.Vec3(newTarget.getX() - 2.0,
+                            point.y, point.z);
+                    var e = new net.minecraft.world.phys.Vec3(newTarget.getX() + 2.0,
+                            point.y, point.z);
+                    if (current.clip(a, e).isEmpty()) {
+                        foot = b;
+                        from = a;
+                        to = e;
+                        break;
+                    }
+                }
+                if (foot >= 0) {
+                    Object shaped = find.invoke(null, arrow, from, to);
+                    Object original = direct.invoke(null, arrow, newTarget, from, to);
+                    log("重生 tick1 脚尖：shaped=" + (shaped != null)
+                            + " original=" + (original != null));
+                    failed += check("重生：ping=1 时当前活着的卧姿仍能命中脚尖",
+                            shaped != null && entityOf(shaped) == newTarget);
+                    failed += check("重生：TaCZ 原路径仍因旧历史打不到新位置的脚尖",
+                            original == null);
+                } else {
+                    failed += check("重生：找到当前卧姿 AABB 外脚尖", false);
+                }
+            }
+        } catch (Throwable t) {
+            log("TaCZ 重生检查异常：" + t);
+            t.printStackTrace();
+            failed++;
+        } finally {
+            if (arrow != null) {
+                arrow.discard();
+            }
+            if (owner != null) {
+                retire(owner);
+            }
+            if (newTarget != null) {
+                com.kinetic.hitbox.PlayerPoseHistory.clear(newTarget);
+                retire(newTarget);
+            }
+            if (oldTarget != null) {
+                com.kinetic.hitbox.PlayerPoseHistory.clear(oldTarget);
+                try {
+                    Class.forName("com.tacz.guns.util.HitboxHelper")
+                            .getMethod("onPlayerLoggedOut",
+                                    net.minecraft.world.entity.player.Player.class)
+                            .invoke(null, oldTarget);
+                } catch (Throwable ignored) {
+                    // TaCZ 未安装时不会进入本方法。
+                }
+            }
+        }
+        return failed;
+    }
+
+    private static void prepRespawnTarget(net.minecraft.world.entity.player.Player player,
+                                          int tickCount) throws Exception {
+        player.setPose(net.minecraft.world.entity.Pose.SWIMMING);
+        player.setSwimming(false);
+        player.setSprinting(false);
+        player.setOnGround(true);
+        player.walkAnimation.setSpeed(0.3F);
+        player.walkAnimation.position(0.37F);
+        player.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+        player.refreshDimensions();
+        player.tickCount = tickCount;
     }
 
     /**
@@ -2149,6 +2492,7 @@ public final class ServerSelfTest {
                                            java.lang.reflect.Method onTick) throws Exception {
         com.kinetic.hitbox.PlayerPoseHistory.clear(target);
         onTick.invoke(null, target);
+        com.kinetic.hitbox.PlayerPoseHistory.recordCurrent(target);
     }
 
     private static String gunAnimationType(String id) {
@@ -2694,6 +3038,53 @@ public final class ServerSelfTest {
         } finally {
             com.kinetic.config.ServerConfig.PLAYER_HITBOX_OUTER_SKIN.set(before);
             com.kinetic.hitbox.ProjectilePlayerHitQuery.cachedRig();
+        }
+        return failed;
+    }
+
+    /**
+     * 命中形状不因玩家当前选中的不是内置模型就回退原版 AABB：服务端仍按内置
+     * Steve 骨架近似动作/姿态形状。这里放一个不在服务器目录中的模型 hash，
+     * 确认姿态仍被识别为卧姿且样本模型归一为内置默认。
+     */
+    private static int hitboxModelPolicyChecks(MinecraftServer server) {
+        int failed = 0;
+        net.minecraft.world.entity.player.Player probe = null;
+        try {
+            ServerLevel level = server.getLevel(Level.OVERWORLD);
+            probe = net.minecraftforge.common.util.FakePlayerFactory.get(level,
+                    new com.mojang.authlib.GameProfile(java.util.UUID.randomUUID(),
+                            "CustomModelProbe"));
+            probe.setPose(net.minecraft.world.entity.Pose.SWIMMING);
+            probe.setSwimming(false);
+            probe.setOnGround(true);
+            probe.setDeltaMovement(net.minecraft.world.phys.Vec3.ZERO);
+            probe.refreshDimensions();
+            var cap = probe.getCapability(
+                    com.kinetic.capability.ModelInfoCapabilityProvider.MODEL_INFO_CAP)
+                    .resolve().orElse(null);
+            failed += check("命中形状：测试玩家存在模型能力", cap != null);
+            if (cap != null) {
+                cap.setModelAndTexture(
+                        new com.kinetic.model.domain.Hash256(
+                                new byte[com.kinetic.model.domain.Hash256.SIZE]), "");
+                var sample = com.kinetic.hitbox.PlayerPoseHistory.live(probe);
+                log("非内置模型命中策略：pose=" + sample.pose()
+                        + " model=" + sample.modelId());
+                failed += check("命中形状：非内置玩家模型仍按内置人形近似而不回退",
+                        sample.pose() == com.kinetic.hitbox.ProjectilePlayerHitQuery
+                                .SupportedPose.PRONE
+                                && com.kinetic.model.catalog.builtin.BuiltinModelIndex
+                                .INTRINSIC_DEFAULT_PATH.value().equals(sample.modelId()));
+            }
+        } catch (Throwable failure) {
+            log("命中形状模型策略检查异常：" + failure);
+            failed++;
+        } finally {
+            if (probe != null) {
+                com.kinetic.hitbox.PlayerPoseHistory.clear(probe);
+                retire(probe);
+            }
         }
         return failed;
     }

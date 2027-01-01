@@ -296,56 +296,70 @@ public final class TaczHitResolver {
         return result;
     }
 
-    /** 选择 TaCZ 同一 ping 样本，并施加同样的 ServerHitboxOffset 位移。 */
+    /**
+     * 选择姿态样本。延迟修正开启且双方都是 ServerPlayer 时优先用同一 ping 的 KINETIC
+     * 自己的历史样本，并施加 TaCZ 同样的 ServerHitboxOffset 位移。这里不读取 TaCZ 的
+     * 私有 AABB/速度历史，也不做任何一致性对账；历史不存在或样本姿态不受支持但当前
+     * 玩家姿态受支持时，直接使用当前样本。动作分类和动画形状优先，不能因历史细节把
+     * 整发子弹退回原版 AABB。
+     */
     private static SampleFrame frame(Player player, Entity owner) {
         if (player.isPassenger()) {
             return null;
         }
         boolean latency = OtherConfig.SERVER_HITBOX_LATENCY_FIX.get();
-        HitPoseSample sample;
         if (latency && player instanceof ServerPlayer serverTarget
                 && owner instanceof ServerPlayer serverOwner) {
             int ping = Mth.floor(serverOwner.latency / 1000.0 * 20.0 + 0.5);
-            sample = PlayerPoseHistory.at(serverTarget, ping);
-            if (sample == null || sample.boundingBox() == null) {
-                return null;
+            HitPoseSample historical = PlayerPoseHistory.at(serverTarget, ping);
+            if (historical != null
+                    && historical.pose() != ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED) {
+                return withOffsetAndGuard(player, historical);
             }
-            Vec3 expectedVelocity = HitboxHelper.getVelocity(serverTarget, ping);
-            AABB expectedBox = HitboxHelper.getBoundingBox(serverTarget, ping);
-            // 只比中心/速度无法发现"位置相同但姿态已经变了"的旧样本（蹲/站高度、卧姿形状
-            // 或宽度不同）；必须比对六个边界。样本 AABB 来自同一 tick 的玩家 AABB。
-            if (!same(sample.velocity(), expectedVelocity)
-                    || !same(expectedBox, sample.boundingBox())) {
-                return null;
-            }
-        } else {
-            sample = PlayerPoseHistory.live(player);
-            if (sample == null) {
-                return null;
-            }
+            // 历史样本缺失或对应的是死亡/游泳等不支持时刻：重生后的当前玩家可能已经
+            // 活着且正在趴下，优先用当前姿态，而不是退化为原版方块。
+            return liveFallback(player);
         }
-        if (sample.pose() == ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED) {
+        return liveFrame(player);
+    }
+
+    /** 延迟修正关闭或非双 ServerPlayer：用当前姿态，沿用 ServerHitboxOffset 位移和样本自身 AABB 守卫。 */
+    private static SampleFrame liveFrame(Player player) {
+        HitPoseSample sample = PlayerPoseHistory.live(player);
+        if (sample == null
+                || sample.pose() == ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED) {
             return null;
         }
+        return withOffsetAndGuard(player, sample);
+    }
+
+    /**
+     * 延迟修正开启，但历史样本缺失或已是死亡/不支持姿态：用当前姿态，不叠加历史速度
+     * 位移，并用当前 AABB 做守卫。重生传送后的第一帧速度差没有意义。
+     */
+    private static SampleFrame liveFallback(Player player) {
+        HitPoseSample sample = PlayerPoseHistory.live(player);
+        if (sample == null
+                || sample.pose() == ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED) {
+            return null;
+        }
+        return new SampleFrame(sample, sample.position(), sample.boundingBox());
+    }
+
+    /**
+     * 历史样本或实时样本：施加 TaCZ 的 ServerHitboxOffset 位移，并用该样本自己的
+     * AABB 做起点守卫。守卫不再读取 TaCZ 的私有历史，因此重生/换维度后不会拿到
+     * 上一个实体生命周期的固定盒。
+     */
+    private static SampleFrame withOffsetAndGuard(Player player, HitPoseSample sample) {
         Vec3 origin = sample.position();
         if (player instanceof ServerPlayer) {
             double offset = OtherConfig.SERVER_HITBOX_OFFSET.get() - 5.0;
             origin = origin.add(sample.velocity().scale(offset));
         }
-        // 守卫和 TaCZ 原版窄相必须是同一个固定盒（同样包含历史、速度扩展和位移补偿）。
-        AABB guard = HitboxHelper.getFixedBoundingBox(player, owner);
+        AABB guard = sample.boundingBox() != null
+                ? sample.boundingBox() : player.getBoundingBox();
         return new SampleFrame(sample, origin, guard);
-    }
-
-    private static boolean same(Vec3 a, Vec3 b) {
-        return Math.abs(a.x - b.x) <= 1.0e-6 && Math.abs(a.y - b.y) <= 1.0e-6
-                && Math.abs(a.z - b.z) <= 1.0e-6;
-    }
-
-    private static boolean same(AABB a, AABB b) {
-        return Math.abs(a.minX - b.minX) <= 1.0e-6 && Math.abs(a.minY - b.minY) <= 1.0e-6
-                && Math.abs(a.minZ - b.minZ) <= 1.0e-6 && Math.abs(a.maxX - b.maxX) <= 1.0e-6
-                && Math.abs(a.maxY - b.maxY) <= 1.0e-6 && Math.abs(a.maxZ - b.maxZ) <= 1.0e-6;
     }
 
     private static boolean isHeadshot(Entity candidate, Vec3 relative) {

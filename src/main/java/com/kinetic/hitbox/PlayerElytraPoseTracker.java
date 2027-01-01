@@ -131,6 +131,11 @@ final class PlayerElytraPoseTracker {
      * 每个服务端 tick 推进一次。佩戴鞘翅或正在鞘翅飞行时存在状态；没有鞘翅且不在飞行时清掉，
      * 与客户端（只有 {@code CustomPlayerElytraLayer} 装备鞘翅时才调用 model.setupAnim）一致。
      */
+    /** 丢弃单个玩家的翼角/弹簧状态；死亡/旁观/重生克隆时与姿态历史一起清空。 */
+    static void clear(Player player) {
+        STATES.remove(player);
+    }
+
     static void tick(Player player) {
         if (player.isRemoved() || player.isDeadOrDying() || player.isSpectator()) {
             STATES.remove(player);

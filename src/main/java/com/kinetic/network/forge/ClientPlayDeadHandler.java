@@ -9,7 +9,7 @@ import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
 
-/** 客户端装死状态/刚体帧接收器；只在当前会话仍有效时应用到客户端主线程。 */
+/** 客户端装死状态/刚体帧接收器；控制锁生命周期不依赖模型同步会话。 */
 @OnlyIn(Dist.CLIENT)
 public final class ClientPlayDeadHandler {
     private ClientPlayDeadHandler() {
@@ -18,18 +18,16 @@ public final class ClientPlayDeadHandler {
     public static void handleState(PlayDeadState message,
                                    Supplier<NetworkEvent.Context> contextSupplier) {
         var context = contextSupplier.get();
-        var connection = context.getNetworkManager();
-        context.enqueueWork(() -> ClientSessionRuntime.runIfCurrent(connection,
-                () -> ClientPlayDeadRagdolls.handleState(message)));
+        // 装死状态是控制锁的生命周期信号，不能随模型同步会话的关闭而丢弃；
+        // 否则会话异常时客户端会永远停留在锁定/起身画面，只能重生。
+        context.enqueueWork(() -> ClientPlayDeadRagdolls.handleState(message));
         context.setPacketHandled(true);
     }
 
     public static void handleFrame(PlayDeadFrame message,
                                    Supplier<NetworkEvent.Context> contextSupplier) {
         var context = contextSupplier.get();
-        var connection = context.getNetworkManager();
-        context.enqueueWork(() -> ClientSessionRuntime.runIfCurrent(connection,
-                () -> ClientPlayDeadRagdolls.handleFrame(message)));
+        context.enqueueWork(() -> ClientPlayDeadRagdolls.handleFrame(message));
         context.setPacketHandled(true);
     }
 }

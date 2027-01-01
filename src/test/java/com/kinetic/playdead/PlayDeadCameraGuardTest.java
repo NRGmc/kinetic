@@ -73,4 +73,53 @@ class PlayDeadCameraGuardTest {
                         < body.indexOf("RECOVERY_TICKS") || body.contains("teleport("),
                 "控制权只能在起身动画结束并广播 ALIVE 后恢复");
     }
+
+    @Test
+    void initialFrameIsAppliedOnceAndLateFramesCannotRelockTheClient() throws Exception {
+        String client = Files.readString(CLIENT, StandardCharsets.UTF_8);
+        int handleFrame = client.indexOf("public static void handleFrame");
+        String handle = client.substring(handleFrame, Math.min(client.length(), handleFrame + 1600));
+        assertTrue(handle.contains("ENTRIES.get(entityId)"),
+                "帧必须先查已有状态，不能为未知实体创建锁定项");
+        assertFalse(handle.contains("ENTRIES.computeIfAbsent"),
+                "ALIVE 之后迟到的帧不能重新创建装死状态");
+        assertTrue(handle.contains("entry.phase == PlayDeadPhase.PLAY_DEAD_PHASE_ALIVE"),
+                "ALIVE 状态必须无视旧帧");
+
+        int tryApply = client.indexOf("private static void tryApply");
+        String apply = client.substring(tryApply, Math.min(client.length(), tryApply + 2200));
+        assertTrue(apply.contains("entry.ragdoll.apply(initial)"),
+                "初始帧必须用于建立捕获基准");
+        assertTrue(apply.contains("entry.initialFrame = null"),
+                "初始帧应用后必须丢弃，不能每帧重放");
+        assertFalse(apply.contains("entry.initialFrame != entry.lastFrame"),
+                "旧实现每帧同时应用初始帧和最新帧，会让相机在两种姿态间反复插值");
+    }
+
+    @Test
+    void controlAndRecoveryDoNotDependOnModelSessionOrLostAlive() throws Exception {
+        String clientHandler = Files.readString(
+                Path.of("src/main/java/com/kinetic/network/forge/ClientPlayDeadHandler.java"),
+                StandardCharsets.UTF_8);
+        assertFalse(clientHandler.contains("runIfCurrent"),
+                "客户端装死状态/帧不能因模型同步会话失效而被丢弃");
+        String serverHandler = Files.readString(
+                Path.of("src/main/java/com/kinetic/network/forge/PlayDeadHandler.java"),
+                StandardCharsets.UTF_8);
+        assertFalse(serverHandler.contains("ServerModelService")
+                        || serverHandler.contains("runIfCurrent"),
+                "玩家起身请求不属于模型同步会话，会话异常不能阻止解除控制锁");
+
+        String service = Files.readString(SERVICE, StandardCharsets.UTF_8);
+        assertTrue(service.contains("abortSession("),
+                "物理/恢复异常必须有解除会话并广播 ALIVE 的兜底");
+        int setAllowed = service.indexOf("public static boolean setAllowed");
+        String allowed = service.substring(setAllowed, Math.min(service.length(), setAllowed + 900));
+        assertTrue(allowed.contains("syncTo(serverPlayer, serverPlayer)"),
+                "撤销权限时必须完整同步当前阶段，覆盖客户端残留的装死锁定");
+        int finish = service.indexOf("private static void finishRecovery");
+        String finishBody = service.substring(finish, Math.min(service.length(), finish + 900));
+        assertTrue(finishBody.contains("catch (RuntimeException failure)"),
+                "恢复收尾的传送失败不能阻止 ALIVE 广播");
+    }
 }

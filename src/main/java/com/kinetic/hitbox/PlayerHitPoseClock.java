@@ -3,6 +3,8 @@ package com.kinetic.hitbox;
 import com.kinetic.Kinetic;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
@@ -24,7 +26,7 @@ import java.util.WeakHashMap;
  */
 @Mod.EventBusSubscriber(modid = Kinetic.MOD_ID)
 public final class PlayerHitPoseClock {
-    private record Entry(String key, int startTick) {
+    private record Entry(int key, int startTick) {
     }
 
     private static final Map<Player, Entry> CLOCKS =
@@ -41,18 +43,54 @@ public final class PlayerHitPoseClock {
     private PlayerHitPoseClock() {
     }
 
+    /**
+     * 重生/换维度会创建新的 Player 对象；服务端可能复用同一个实体 id。历史与动画时钟
+     * 都属于单个实体生命周期，不能随 id 传给新对象，否则重生后第一发会读到死亡样本。
+     */
     @SubscribeEvent
+    public static void onPlayerClone(PlayerEvent.Clone event) {
+        if (event.getEntity().level().isClientSide) {
+            return;
+        }
+        CLOCKS.remove(event.getEntity());
+        CLOCKS.remove(event.getOriginal());
+        RECENT_FAST_SWIM.remove(event.getEntity());
+        RECENT_FAST_SWIM.remove(event.getOriginal());
+        PlayerElytraPoseTracker.clear(event.getEntity());
+        PlayerElytraPoseTracker.clear(event.getOriginal());
+        PlayerPoseHistory.clear(event.getEntity());
+        PlayerPoseHistory.clear(event.getOriginal());
+    }
+
+    /**
+     * 必须排在 END 的普通优先级之后：ParCool 在当前 tick 的 END 才把爬行/滑铲写成
+     * {@code Pose.SWIMMING}，先读会得到 tick 中途被 {@code updatePlayerPose} 重置的站姿。
+     * 同时也是 KINETIC 最终姿态样本的唯一采集点：让历史里的姿态与动画时间都来自
+     * 所有 END 处理器完成后的服务端状态，避免先看到 tick 中途的站姿。
+     */
+    @SubscribeEvent(priority = EventPriority.LOWEST)
     public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
         if (event.phase != TickEvent.Phase.END || event.player.level().isClientSide) {
             return;
         }
         Player player = event.player;
-        PlayerElytraPoseTracker.tick(player);
         if (player.isRemoved() || player.isDeadOrDying()) {
             CLOCKS.remove(player);
             RECENT_FAST_SWIM.remove(player);
+            PlayerElytraPoseTracker.clear(player);
+            // KINETIC 历史独立于 TaCZ：死亡/移除立即丢弃，服务端重生复用了实体 id
+            // 也不会把死亡前的样本带给新玩家。
+            PlayerPoseHistory.clear(player);
             return;
         }
+        if (player.isSpectator()) {
+            CLOCKS.remove(player);
+            RECENT_FAST_SWIM.remove(player);
+            PlayerElytraPoseTracker.clear(player);
+            PlayerPoseHistory.clear(player);
+            return;
+        }
+        PlayerElytraPoseTracker.tick(player);
         if (player.getPose() == net.minecraft.world.entity.Pose.SWIMMING && !player.isSwimming()
                 && player.getDeltaMovement().horizontalDistanceSqr() > 0.04D) {
             RECENT_FAST_SWIM.put(player, player.tickCount);
@@ -60,17 +98,24 @@ public final class PlayerHitPoseClock {
                 || player.isSwimming()) {
             RECENT_FAST_SWIM.remove(player);
         }
-        observe(player);
+        if (HitPoseFactory.gunAnimationProviderPresent()) {
+            // 此时 ParCool 等 END 处理器都已完成；一个最终样本同时记录姿态、时钟和 AABB。
+            PlayerPoseHistory.recordCurrent(player);
+        } else {
+            // 无 TaCZ 时通用命中仍需要动画时钟；不构造历史样本。
+            observe(player);
+        }
     }
 
+    /** 无 TaCZ 历史消费者时只维护各姿态的动画起点；不构造命中历史样本。 */
     private static void observe(Player player) {
         ProjectilePlayerHitQuery.SupportedPose pose = ProjectilePlayerHitQuery.classifyPose(player);
         boolean moving = Math.abs(player.walkAnimation.speed()) > 0.05F;
         boolean sprinting = player.isSprinting();
-        String key = key(pose, moving, sprinting,
+        int key = key(pose, moving, sprinting,
                 pose == ProjectilePlayerHitQuery.SupportedPose.LADDER ? ladderDirection(player) : 0);
         Entry previous = CLOCKS.get(player);
-        if (previous == null || !previous.key().equals(key)) {
+        if (previous == null || previous.key() != key) {
             CLOCKS.put(player, new Entry(key, player.tickCount));
         }
     }
@@ -92,9 +137,9 @@ public final class PlayerHitPoseClock {
     /** 当前主频道动画已播放的秒数；状态键变化时返回 0，并以此 tick 为新起点。 */
     static double elapsedSeconds(Player player, ProjectilePlayerHitQuery.SupportedPose pose,
                                  boolean moving, boolean sprinting, int ladderDirection) {
-        String key = key(pose, moving, sprinting, ladderDirection);
+        int key = key(pose, moving, sprinting, ladderDirection);
         Entry current = CLOCKS.get(player);
-        if (current == null || !current.key().equals(key)) {
+        if (current == null || current.key() != key) {
             CLOCKS.put(player, new Entry(key, player.tickCount));
             return 0.0;
         }
@@ -102,18 +147,15 @@ public final class PlayerHitPoseClock {
         return ticks > 0 ? ticks / 20.0 : 0.0;
     }
 
-    private static String key(ProjectilePlayerHitQuery.SupportedPose pose,
-                              boolean moving, boolean sprinting, int ladderDirection) {
-        String base = switch (pose) {
-            case PRONE -> moving ? "climb" : "climbing";
-            case CROUCHING -> moving ? "sneak" : "sneaking";
-            case STANDING -> moving ? (sprinting ? "run" : "walk") : "idle";
-            case ELYTRA -> "elytra_fly";
-            case LADDER -> ladderBase(ladderDirection);
-            case PLAY_DEAD -> "play_dead";
-            case UNSUPPORTED -> "unsupported";
+    private static int key(ProjectilePlayerHitQuery.SupportedPose pose,
+                           boolean moving, boolean sprinting, int ladderDirection) {
+        int base = switch (pose) {
+            case PRONE, CROUCHING -> moving ? 1 : 0;
+            case STANDING -> moving ? (sprinting ? 2 : 1) : 0;
+            case ELYTRA, PLAY_DEAD, UNSUPPORTED -> 0;
+            case LADDER -> ladderDirection + 1;
         };
-        return pose.ordinal() + ":" + base;
+        return pose.ordinal() * 3 + base;
     }
 
     /** 与客户端 {@code 20 * (position().y - yo)} 相同的判定，保留 float 截断语义。 */
@@ -125,9 +167,5 @@ public final class PlayerHitPoseClock {
     static int ladderDirection(double verticalDelta) {
         float speed = 20.0F * (float) verticalDelta;
         return speed > 0.0F ? 1 : speed < 0.0F ? -1 : 0;
-    }
-
-    private static String ladderBase(int direction) {
-        return direction > 0 ? "ladder_up" : direction < 0 ? "ladder_down" : "ladder_stillness";
     }
 }

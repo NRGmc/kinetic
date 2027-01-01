@@ -1,6 +1,5 @@
 package com.kinetic.hitbox;
 
-import com.kinetic.model.catalog.builtin.BuiltinModelIndex;
 import com.kinetic.capability.PlayDeadCapability;
 import com.kinetic.capability.PlayDeadCapabilityProvider;
 import net.minecraft.world.entity.Entity;
@@ -164,9 +163,6 @@ public final class ProjectilePlayerHitQuery {
 
     /** Classifies the player's server-visible pose against the baked hit shapes. */
     public static SupportedPose supportedPose(Player player) {
-        if (!BuiltinModelIndex.isBuiltinPlayerModel(HitPoseFactory.modelFor(player))) {
-            return SupportedPose.UNSUPPORTED;
-        }
         return classifyPose(player);
     }
 

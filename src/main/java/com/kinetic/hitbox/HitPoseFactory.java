@@ -19,6 +19,7 @@ import java.util.Collections;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -37,7 +38,8 @@ public final class HitPoseFactory {
     record GunPose(String animationName, @Nullable String overlayAnimation, double overlayTime) {
     }
 
-    private record PoseAssets(RigTemplate template, JsonObject main, JsonObject tac) {
+    private record PoseAssets(RigTemplate template, JsonObject main, JsonObject tac,
+                              Set<String> tacAnimations) {
     }
 
     private static final class CacheEntry {
@@ -76,12 +78,11 @@ public final class HitPoseFactory {
      * 判断，只有确实存在该动画时才选中，否则仍回退到枪型分类。
      */
     static boolean hasGunAnimation(Player player, String animationName) {
-        PoseAssets assets = assets(modelFor(player), PlayerHitboxLayer.outerSkin());
+        PoseAssets assets = assets(hitboxModelId(player), PlayerHitboxLayer.outerSkin());
         if (assets == null) {
             return false;
         }
-        JsonObject animations = assets.tac().getAsJsonObject("animations");
-        return animations != null && animations.has(animationName);
+        return assets.tacAnimations().contains(animationName);
     }
 
     public static String modelFor(Player player) {
@@ -107,6 +108,17 @@ public final class HitPoseFactory {
         return result;
     }
 
+    /**
+     * 命中形状使用的服务端人形骨架。玩家当前选择的是非内置模型时，仍用内置 Steve
+     * 骨架近似，而不是把整个玩家退回原版 AABB；动作分类、姿态与动画时间仍按真实
+     * 服务端状态求值。命中体验的主路径不能因为“模型没被严格识别”而消失。
+     */
+    static String hitboxModelId(Player player) {
+        String modelId = modelFor(player);
+        return BuiltinModelIndex.isBuiltinPlayerModel(modelId)
+                ? modelId : BuiltinModelIndex.INTRINSIC_DEFAULT_PATH.value();
+    }
+
     @Nullable
     private static GunPose gunFor(Player player, ProjectilePlayerHitQuery.SupportedPose pose,
                                   boolean moving, boolean sprinting) {
@@ -122,21 +134,43 @@ public final class HitPoseFactory {
     }
 
     public static HitPoseSample live(Player player) {
+        return live(player, player.position(), new Vec3(player.getX() - player.xOld,
+                player.getY() - player.yOld, player.getZ() - player.zOld));
+    }
+
+    /**
+     * 历史采样入口：速度直接取当前样本位置与上一个 KINETIC 样本位置之差，在一个样本内
+     * 完成构造；旧实现先构造 `live()` 再复制替换速度，会用同一批状态分配两枚样本。
+     */
+    static HitPoseSample liveForHistory(Player player, @Nullable Vec3 previousPosition) {
+        Vec3 position = player.position();
+        Vec3 velocity = previousPosition == null ? Vec3.ZERO
+                : position.subtract(previousPosition);
+        return live(player, position, velocity);
+    }
+
+    private static HitPoseSample live(Player player, Vec3 position, Vec3 velocity) {
         var pose = ProjectilePlayerHitQuery.supportedPose(player);
         boolean moving = Math.abs(player.walkAnimation.speed()) > 0.05f;
         boolean sprinting = player.isSprinting();
         float headYaw = -Mth.clamp(Mth.wrapDegrees(player.getYHeadRot() - player.yBodyRot), -85f, 85f);
-        Vec3 velocity = new Vec3(player.getX() - player.xOld, player.getY() - player.yOld,
-                player.getZ() - player.zOld);
         boolean sneaking = player.onGround() && player.getPose() == Pose.CROUCHING;
         double animationTime = PlayerHitPoseClock.elapsedSeconds(player, pose, moving, sprinting,
                 PlayerHitPoseClock.ladderDirection(player));
+        if (pose == ProjectilePlayerHitQuery.SupportedPose.UNSUPPORTED) {
+            // 不支持的姿态不会进入形状求值（命中帧会用当前姿态或回退），不需要求值枪械
+            // 动画、模型目录和鞘翅弹簧；时间轴仍照常推进，回到支持姿态时时钟行为不变。
+            return new HitPoseSample(player.level().getGameTime(), position, velocity,
+                    player.yBodyRot, player.yBodyRot, headYaw, -player.getXRot(), pose,
+                    BuiltinModelIndex.INTRINSIC_DEFAULT_PATH.value(), null, animationTime,
+                    moving, sprinting, sneaking, null, 0.0, player.getBoundingBox(), null);
+        }
         float renderYaw = renderYaw(player, player.yBodyRot);
         GunPose gun = gunFor(player, pose, moving, sprinting);
         HitPoseSample.ElytraPose elytra = pose == ProjectilePlayerHitQuery.SupportedPose.ELYTRA
                 ? PlayerElytraPoseTracker.sample(player) : null;
-        return new HitPoseSample(player.level().getGameTime(), player.position(), velocity,
-                player.yBodyRot, renderYaw, headYaw, -player.getXRot(), pose, modelFor(player),
+        return new HitPoseSample(player.level().getGameTime(), position, velocity,
+                player.yBodyRot, renderYaw, headYaw, -player.getXRot(), pose, hitboxModelId(player),
                 gun == null ? null : gun.animationName(), animationTime, moving,
                 sprinting, sneaking, gun == null ? null : gun.overlayAnimation(),
                 gun == null ? 0.0 : gun.overlayTime(), player.getBoundingBox(), elytra);
@@ -264,27 +298,27 @@ public final class HitPoseFactory {
         if (sample.gunAnimation() != null) {
             AnimationPoseSampler gun = new AnimationPoseSampler(assets.tac());
             gun.head(sample.headYaw(), sample.pitch(), sample.sneaking());
-            if (!gun.has(sample.gunAnimation())) {
-                return null;
+            if (gun.has(sample.gunAnimation())) {
+                double time = sample.moving() ? sample.animationTime() : 0.0;
+                gun.apply(builder, sample.gunAnimation(),
+                        time(assets.tac(), sample.gunAnimation(), time, false), null);
+                if (!gun.unsupported().isEmpty()) {
+                    return null;
+                }
             }
-            double time = sample.moving() ? sample.animationTime() : 0.0;
-            gun.apply(builder, sample.gunAnimation(),
-                    time(assets.tac(), sample.gunAnimation(), time, false), null);
-            if (!gun.unsupported().isEmpty()) {
-                return null;
-            }
+            // 枪械动画是叠加层：资源里没有这一条时保持基础姿态即可。动作分类与
+            // 身体形状仍然有效，不能因为一个可选枪械动画缺失就整发退回原版 AABB。
         }
         if (sample.gunOverlayAnimation() != null) {
             AnimationPoseSampler overlay = new AnimationPoseSampler(assets.tac());
             overlay.head(sample.headYaw(), sample.pitch(), sample.sneaking());
-            if (!overlay.has(sample.gunOverlayAnimation())) {
-                return null;
-            }
-            overlay.apply(builder, sample.gunOverlayAnimation(),
-                    time(assets.tac(), sample.gunOverlayAnimation(),
-                            sample.gunOverlayTime(), true), null);
-            if (!overlay.unsupported().isEmpty()) {
-                return null;
+            if (overlay.has(sample.gunOverlayAnimation())) {
+                overlay.apply(builder, sample.gunOverlayAnimation(),
+                        time(assets.tac(), sample.gunOverlayAnimation(),
+                                sample.gunOverlayTime(), true), null);
+                if (!overlay.unsupported().isEmpty()) {
+                    return null;
+                }
             }
         }
         // 客户端 CustomHumanoidEntity.codeAnimation 在所有动画频道之后，把实体数据里的
@@ -368,7 +402,12 @@ public final class HitPoseFactory {
                     root + "animations/main.animation.json");
             JsonObject tac = BaseShapes.readAnimationsFromClasspath(
                     root + "animations/tac.animation.json");
-            return new PoseAssets(template, main, tac);
+            Set<String> tacAnimations = Set.of();
+            var animationNode = tac.get("animations");
+            if (animationNode != null && animationNode.isJsonObject()) {
+                tacAnimations = Set.copyOf(animationNode.getAsJsonObject().keySet());
+            }
+            return new PoseAssets(template, main, tac, tacAnimations);
         });
     }
 }

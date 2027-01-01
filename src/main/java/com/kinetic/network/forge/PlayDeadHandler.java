@@ -1,10 +1,8 @@
 package com.kinetic.network.forge;
 
-import com.kinetic.model.service.ServerModelService;
 import com.kinetic.playdead.PlayDeadService;
 import com.kinetic.proto.network.PlayDeadAction;
 import com.kinetic.proto.network.PlayDeadRequest;
-import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.network.NetworkEvent;
 
 import java.util.function.Supplier;
@@ -19,23 +17,11 @@ public final class PlayDeadHandler {
         var context = contextSupplier.get();
         var sender = context.getSender();
         if (sender != null && message.action() != PlayDeadAction.PLAY_DEAD_ACTION_UNSPECIFIED) {
-            enqueueServer(context, sender, () -> PlayDeadService.request(sender,
+            // 这是玩家自身装死/起身的玩法控制，不属于模型同步会话；会话异常不能
+            // 让玩家无法起身。主体由 Forge 的已认证 sender 决定，权限仍由服务端校验。
+            context.enqueueWork(() -> PlayDeadService.request(sender,
                     message.action() == PlayDeadAction.PLAY_DEAD_ACTION_ENTER));
         }
         context.setPacketHandled(true);
-    }
-
-    private static void enqueueServer(NetworkEvent.Context context,
-                                      ServerPlayer sender, Runnable action) {
-        var connection = context.getNetworkManager();
-        var service = ServerModelService.current().orElse(null);
-        var owner = service == null ? null : service.session(sender, connection).orElse(null);
-        if (owner != null) {
-            context.enqueueWork(() -> service.runIfCurrent(sender, connection, owner, () -> {
-                if (owner.active()) {
-                    action.run();
-                }
-            }));
-        }
     }
 }

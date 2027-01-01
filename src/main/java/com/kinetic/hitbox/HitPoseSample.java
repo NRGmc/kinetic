@@ -7,7 +7,7 @@ import org.jetbrains.annotations.Nullable;
 /**
  * 服务端某个 tick 的命中姿态样本。只含 Minecraft/服务端可确定的事实，不含客户端上传的骨骼。
  *
- * @param velocity TaCZ 同构的相邻位置差（不是 entity.deltaMovement）
+ * @param velocity KINETIC 相邻姿态样本的位置差（不是 entity.deltaMovement；首个样本为 0）
  * @param headYaw  渲染语法的 netHeadYaw（-85..85，符号与 KINETIC 一致）
  * @param pitch    渲染语法的 headPitch（-XRot）
  * @param renderYaw 渲染器最终采用的模型朝向（爬梯时由梯子 FACING 覆盖，其余等于 bodyYaw）
@@ -52,8 +52,8 @@ public record HitPoseSample(
     }
 
     /**
-     * 兼容旧测试构造：不带服务端 AABB 的样本仍可用于离线几何求值，
-     * 但不能用于 TaCZ 历史队列的一致性校验。
+     * 兼容旧测试构造：不带服务端 AABB 的样本仍可用于离线几何求值；
+     * 生产历史样本带当前 tick AABB，用于命中形状的起点守卫。
      */
     public HitPoseSample(long tick, Vec3 position, Vec3 velocity, float bodyYaw,
                          float headYaw, float pitch,

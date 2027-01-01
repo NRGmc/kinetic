@@ -99,13 +99,14 @@ public final class ClientPlayDeadRagdolls {
             return;
         }
         int entityId = message.subject().entityId();
-        Entry entry = ENTRIES.computeIfAbsent(entityId, id -> new Entry());
+        Entry entry = ENTRIES.get(entityId);
+        if (entry == null || entry.phase == PlayDeadPhase.PLAY_DEAD_PHASE_ALIVE) {
+            // 控制锁只能由服务端状态建立。ALIVE 之后到达的迟到/重复帧不能再把本地
+            // 玩家锁回装死；否则一次丢包或重排就会一直卡到重生。
+            return;
+        }
         if (entry.phase == PlayDeadPhase.PLAY_DEAD_PHASE_RECOVERING) {
             entry.recoveryFrames++;
-        }
-        if (entry.phase == PlayDeadPhase.PLAY_DEAD_PHASE_ALIVE) {
-            // 状态包先于帧；若状态包因重进/乱序晚到，先按装死渲染，服务端随后仍会校准。
-            entry.phase = PlayDeadPhase.PLAY_DEAD_PHASE_RAGDOLL;
         }
         if (message.initial()) {
             entry.initialFrame = message;
@@ -125,11 +126,21 @@ public final class ClientPlayDeadRagdolls {
             return;
         }
         try {
-            if (entry.initialFrame != null && entry.initialFrame != entry.lastFrame) {
-                entry.ragdoll.apply(entry.initialFrame);
+            PlayDeadFrame initial = entry.initialFrame;
+            if (initial != null) {
+                // 初始帧只用于建立模型命中/相机锚点，应用一次后立刻丢弃。旧实现
+                // 每收到一帧都重放初始帧，导致相机在初始躺姿和最新帧之间来回插值。
+                entry.ragdoll.apply(initial);
+                if (entry.lastFrame == initial) {
+                    entry.initialFrame = null;
+                    return;
+                }
             }
             if (entry.lastFrame != null) {
                 entry.ragdoll.apply(entry.lastFrame);
+            }
+            if (initial != null) {
+                entry.initialFrame = null;
             }
         } catch (RuntimeException failure) {
             Kinetic.LOGGER.debug("[play dead] remote ragdoll pose failed", failure);
@@ -274,9 +285,8 @@ public final class ClientPlayDeadRagdolls {
             return;
         }
         PlayDeadPhase phase = localPhase();
-        if (phase == PlayDeadPhase.PLAY_DEAD_PHASE_RECOVERING) {
-            return;
-        }
+        // 起身中再按一次也发送“退出”意图：服务端在 RECOVERING 阶段会回发当前
+        // 权威阶段/帧，用于补回客户端可能漏掉的 ALIVE；ALIVE 时则变为进入意图。
         ClientProtocolGateway.requestPlayDead(
                 phase != PlayDeadPhase.PLAY_DEAD_PHASE_RAGDOLL);
     }
