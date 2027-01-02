@@ -42,7 +42,6 @@ final class PlayDeadRemoteRagdoll implements AutoCloseable {
     private final Quaternionf scratchB = new Quaternionf();
     private final Quaternionf scratchC = new Quaternionf();
     private final Vector3f euler = new Vector3f();
-    private final Vector3f eyeScratch = new Vector3f();
     private final Quaternionf cameraRotation = new Quaternionf();
     private final Matrix4f matrixScratch = new Matrix4f();
     private final Vector3f centerScratch = new Vector3f();
@@ -53,6 +52,7 @@ final class PlayDeadRemoteRagdoll implements AutoCloseable {
     private final float[] previousPositions = new float[PlayerRagdollRig.BODY_COUNT * 3];
     private final float[] previousRotations = new float[PlayerRagdollRig.BODY_COUNT * 4];
     private boolean hasPrevious;
+    private CameraPose settledCameraPose;
     private long frameReceivedNanos;
     private final Quaternionf previousRotation = new Quaternionf();
     private final Quaternionf currentRotation = new Quaternionf();
@@ -113,9 +113,15 @@ final class PlayDeadRemoteRagdoll implements AutoCloseable {
         float alpha = hasPrevious
                 ? Math.min(1f, Math.max(0f, (System.nanoTime() - frameReceivedNanos) / 50_000_000f))
                 : 1f;
-        int hp = HEADS_BODY * 3;
-        int hr = HEADS_BODY * 4;
-        CameraPose pose = cameraPose(alpha, widthScale, heightScale);
+        CameraPose pose;
+        if (alpha == 1f) {
+            if (settledCameraPose == null) {
+                settledCameraPose = cameraPose(1f, widthScale, heightScale);
+            }
+            pose = settledCameraPose;
+        } else {
+            pose = cameraPose(alpha, widthScale, heightScale);
+        }
         var accessor = (com.kinetic.mixin.client.CameraAccessor) camera;
         accessor.kinetic$setPosition(pose.position());
         accessor.kinetic$setRotation(pose.yaw(), pose.pitch());
@@ -137,12 +143,15 @@ final class PlayDeadRemoteRagdoll implements AutoCloseable {
                 : bodyPosition[hp + 1];
         float hz = hasPrevious ? Mth.lerp(alpha, previousPositions[hp + 2], bodyPosition[hp + 2])
                 : bodyPosition[hp + 2];
-        previousRotation.set(previousRotations[hr], previousRotations[hr + 1],
-                previousRotations[hr + 2], previousRotations[hr + 3]).normalize();
         currentRotation.set(bodyRotation[hr], bodyRotation[hr + 1],
                 bodyRotation[hr + 2], bodyRotation[hr + 3]).normalize();
-        cameraRotation.set(previousRotation).slerp(currentRotation,
-                hasPrevious ? alpha : 1f).normalize();
+        if (hasPrevious && alpha < 1f) {
+            previousRotation.set(previousRotations[hr], previousRotations[hr + 1],
+                    previousRotations[hr + 2], previousRotations[hr + 3]).normalize();
+            cameraRotation.set(previousRotation).slerp(currentRotation, alpha).normalize();
+        } else {
+            cameraRotation.set(currentRotation);
+        }
         var pose = PlayDeadCameraPose.compute(hx, hy, hz, cameraRotation, width, height);
         return new CameraPose(pose.position(), pose.yaw(), pose.pitch(), pose.roll(), pose.rotation());
     }
@@ -203,6 +212,7 @@ final class PlayDeadRemoteRagdoll implements AutoCloseable {
             System.arraycopy(bodyRotation, 0, previousRotations, 0, bodyRotation.length);
         }
         hasPrevious = hadPose;
+        settledCameraPose = null;
         frameReceivedNanos = System.nanoTime();
         for (int i = 0; i < bodyPosition.length; i++) {
             bodyPosition[i] = frame.positions().getFloat(i);

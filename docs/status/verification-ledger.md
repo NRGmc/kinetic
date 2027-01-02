@@ -8,9 +8,9 @@
 | 项 | 值 |
 | --- | --- |
 | jar | `kinetic-3.0-dev-forge+mc1.20.1.jar` |
-| 字节数 | 18,114,741 |
-| sha256 | `3efe3b7ca7c60a52daa209983733c0c834b00c72e3177771bde5a5d15e2d3121` |
-| 测试 | 定向装死/相机单元与护栏测试（`com.kinetic.playdead.*`、`PlayDeadCameraPoseTest`、`PlayDeadCapabilityTest`）通过；TaCZ + Zarith 真实 Jolt 专用服务器自检 `TOTAL=470 FAIL=0`；无 TaCZ 无 Zarith 自检 `TOTAL=100 FAIL=0`；本轮未复跑全量测试/布娃娃物理专项； |
+| 字节数 | 18,121,117 |
+| sha256 | `2a064508aa0df5e9c986a6831e394a93e057443dda18f71d178bfd22903e5b1b` |
+| 测试 | 受击箱、装死与相机定向测试：179 通过，1 项既有停用；TaCZ + Zarith/Jolt 专用服务器自检 `TOTAL=476 FAIL=0`（含起身后回查命中躺姿历史、真实死亡后历史清空两条新断言），无可选联动自检 `TOTAL=100 FAIL=0`。未复跑全套测试及与本轮无关的布娃娃物理专项。 |
 | 构建 | JDK 17：`./gradlew build -x test --offline` 成功（`processorTest` 随 `check` 运行） |
 | 文档自检 | `python3 docs/tools/check_docs.py`、`check_complexity_relationships.py`、`check_proto_snapshot.py --source-root src/main/proto`、`git diff --check` → OK |
 
@@ -23,6 +23,24 @@ sha256sum build/libs/kinetic-3.0-dev-forge+mc1.20.1.jar
 ./gradlew test --console=plain   # full audio verification also requires KINETIC_AUDIO_FIXTURE_DIR
 ./gradlew ragdollPhysicsTest --offline -I gradle/dev/local-repo-init.gradle --no-build-cache
 python3 docs/tools/check_docs.py   # requires Python 3
+```
+
+### 本轮：玩家体验与受击性能复核
+
+- **专服帧计数**：TaCZ + Zarith/Jolt 场景下，单名玩家躺稳后的 100 tick，`PlayDeadFrame` 从 100 帧、43,600 B 降至 0；击退后两次更新从 872 B 降至 436 B（只补发一次新位置）。计数取编码后的 KINETIC 帧，不含 Forge/传输层开销，也不按接收者累计。新观察者的首帧、起身全部 30 帧、动作锁解除与伤害/击退仍通过断言。复核可用 `KINETIC_SELFTEST=1 KINETIC_SELFTEST_EXIT=1 ./gradlew runServer --offline -I gradle/dev/local-repo-init.gradle -I gradle/dev/tacz-only.gradle -I gradle/dev/playdead.gradle --no-build-cache --console=plain`；无可选联动用 `gradle/dev/no-collab.gradle` 替代后两份脚本。
+- **受击几何与分配**：同一 JDK 17 环境下，对未命中缓存的姿态构建，比较 Steve/Alex、站立/潜行/卧姿/鞘翅/攀爬、两种皮肤层共 2,560 副形状；全部盒的中心、旋转、半尺寸和分区逐字节一致。用 JVM 线程分配计数器测得每次构建约从 70,358 B 降至 32,537 B（约少 54%）；这是该离线负载的热身后分配量，不是整服 MSPT 或客户端 FPS。定向用例另外锁定了端点、非排序关键帧、线性插值和逐样本表达式的语义。
+- **相机与控制**：组合朝向测试核对头部正向/上方向在视图空间的投影。服务端规则、消息 ID 和 schema 未变；未在真实客户端交互、真实多玩家链路或其他 GPU 上验收镜头、输入和帧率。
+- **不回退核查（2027-01-01 第二轮）**：审查通用 `ProjectileUtil` 窄相与 TaCZ 解析的全部回退分支：只有死亡/旁观/骑乘/真实游泳/创造飞行/睡眠等按产品契约判为不支持时用原版 AABB；资源/动画求值失败按单候选回退；非内置模型用内置骨架近似，不回退。装死 `rigAt` 在起身收尾后保留躺姿历史，真实死亡/登出/换维度/异常收尾才清空——新增专服断言「起身后回查命中 15 盒躺姿」「真实死亡后回查为 null」与生命周期单测守护。
+
+在基线和待测工作树分别生成开发运行时 classpath（用上面的专服自检命令）后，从各自仓库根目录运行同一份探针，分别指定 `BEFORE` 与 `AFTER` 输出路径。探针放在仓库的 `analysis/hitbox/ComparePoses.java`，比较时使用同一 JDK、内置资源与探针版本。
+
+```bash
+# PROBE_SOURCE 指向同一份 ComparePoses.java；OUT 指向本次的输出文件。
+probe_classes=$(mktemp -d)
+runtime_cp="build/classes/java/main:build/resources/main:$(paste -sd: build/moddev/serverLegacyClasspath.txt)"
+javac -proc:none -cp "$runtime_cp" -d "$probe_classes" "$PROBE_SOURCE"
+java -Xms256m -Xmx512m -cp "$probe_classes:$runtime_cp" com.kinetic.hitbox.ComparePoses "$OUT"
+# 两个版本运行结束后：cmp "$BEFORE" "$AFTER"
 ```
 
 ## 1. 崩溃安全

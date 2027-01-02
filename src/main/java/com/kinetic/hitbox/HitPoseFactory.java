@@ -39,6 +39,7 @@ public final class HitPoseFactory {
     }
 
     private record PoseAssets(RigTemplate template, JsonObject main, JsonObject tac,
+                              AnimationPoseSampler.Clips mainClips, AnimationPoseSampler.Clips tacClips,
                               Set<String> tacAnimations) {
     }
 
@@ -267,7 +268,7 @@ public final class HitPoseFactory {
             return null;
         }
         builder.reset();
-        AnimationPoseSampler main = new AnimationPoseSampler(assets.main());
+        AnimationPoseSampler main = new AnimationPoseSampler(assets.mainClips());
         main.head(sample.headYaw(), sample.pitch(), sample.sneaking());
         if (sample.pose() == ProjectilePlayerHitQuery.SupportedPose.ELYTRA) {
             if (sample.elytra() == null) {
@@ -296,7 +297,7 @@ public final class HitPoseFactory {
         }
 
         if (sample.gunAnimation() != null) {
-            AnimationPoseSampler gun = new AnimationPoseSampler(assets.tac());
+            AnimationPoseSampler gun = new AnimationPoseSampler(assets.tacClips());
             gun.head(sample.headYaw(), sample.pitch(), sample.sneaking());
             if (gun.has(sample.gunAnimation())) {
                 double time = sample.moving() ? sample.animationTime() : 0.0;
@@ -310,7 +311,7 @@ public final class HitPoseFactory {
             // 身体形状仍然有效，不能因为一个可选枪械动画缺失就整发退回原版 AABB。
         }
         if (sample.gunOverlayAnimation() != null) {
-            AnimationPoseSampler overlay = new AnimationPoseSampler(assets.tac());
+            AnimationPoseSampler overlay = new AnimationPoseSampler(assets.tacClips());
             overlay.head(sample.headYaw(), sample.pitch(), sample.sneaking());
             if (overlay.has(sample.gunOverlayAnimation())) {
                 overlay.apply(builder, sample.gunOverlayAnimation(),
@@ -407,7 +408,8 @@ public final class HitPoseFactory {
             if (animationNode != null && animationNode.isJsonObject()) {
                 tacAnimations = Set.copyOf(animationNode.getAsJsonObject().keySet());
             }
-            return new PoseAssets(template, main, tac, tacAnimations);
+            return new PoseAssets(template, main, tac, new AnimationPoseSampler.Clips(main),
+                    new AnimationPoseSampler.Clips(tac), tacAnimations);
         });
     }
 }

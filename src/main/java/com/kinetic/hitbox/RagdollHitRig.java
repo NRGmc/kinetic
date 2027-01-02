@@ -9,14 +9,11 @@ import java.util.List;
  * 由服务端 Jolt 布娃娃的 15 个刚体直接写出的命中形状。
  *
  * <p>与布娃娃渲染使用同一组刚体中心/朝向/半尺寸，因此不再经过动画采样或客户端骨骼上传：
- * 命中盒就是刚体盒。每次刚体步进后重写同一份数组，不分配。
+ * 命中盒就是刚体盒。只共享不变的模板，每份不同的历史姿态仍拥有独立的几何数组。
  */
 public final class RagdollHitRig {
-    private final HitRig rig;
-
-    public RagdollHitRig() {
-        this.rig = new HitRig(template());
-    }
+    private static final RigTemplate TEMPLATE = template();
+    private final HitRig rig = new HitRig(TEMPLATE);
 
     public HitRig rig() {
         return rig;

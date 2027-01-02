@@ -33,7 +33,6 @@ import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
@@ -50,8 +49,6 @@ public final class PlayDeadService {
     public static final int ENTER_COOLDOWN_TICKS = 20;
     public static final int EXIT_COOLDOWN_TICKS = 10;
     public static final int RECOVERY_TICKS = PlayDeadRecovery.TICKS;
-    private static final int HISTORY_TICKS = 60;
-    private static final int MAX_HISTORY = 96;
     private static final float SETTLE_LINEAR = 0.15f;
     private static final float SETTLE_ANGULAR = 0.7f;
     private static final int SETTLE_QUIET_TICKS = 15;
@@ -59,7 +56,7 @@ public final class PlayDeadService {
     /** 同时活跃的装死会话上限；每个会话都需要一个服务端 Jolt 世界。 */
     public static final int MAX_SESSIONS = 8;
     private static final Map<UUID, Session> SESSIONS = new HashMap<>();
-    private static final Map<UUID, ArrayDeque<Snapshot>> HISTORY = new HashMap<>();
+    private static final Map<UUID, PlayDeadHistory> HISTORY = new HashMap<>();
 
     private PlayDeadService() {
     }
@@ -68,18 +65,8 @@ public final class PlayDeadService {
         PlayDeadHitRigProvider.install(PlayDeadService::rigAt);
     }
 
-    private static final class Snapshot {
-        final long tick;
-        final RagdollHitRig rig;
-
-        private Snapshot(long tick, RagdollHitRig rig) {
-            this.tick = tick;
-            this.rig = rig;
-        }
-    }
-
     private static final class Session {
-        final UUID playerId;
+        final PlayDeadHistory history;
         final PlayDeadSimulation simulation;
         final float[] capturedGlobal;
         final float[] capturedLocal;
@@ -93,20 +80,16 @@ public final class PlayDeadService {
         final float pitch;
         int quietTicks;
         boolean settled;
-        boolean frameDirty;
-        double sentX;
-        double sentY;
-        double sentZ;
+        @Nullable Vec3 lastBroadcastPosition;
         int recoveryElapsed;
         float[] recoveryStartPositions;
         float[] recoveryStartRotations;
-        private Snapshot lastSnapshot;
 
         private Session(UUID playerId, PlayDeadSimulation simulation,
                         float[] capturedGlobal, float[] capturedLocal,
                         float[] restPositions, float[] anchorsX, float[] anchorsY,
                         float[] anchorsZ, float yaw, float pitch) {
-            this.playerId = playerId;
+            this.history = HISTORY.computeIfAbsent(playerId, id -> new PlayDeadHistory());
             this.simulation = simulation;
             this.capturedGlobal = capturedGlobal;
             this.capturedLocal = capturedLocal;
@@ -118,7 +101,6 @@ public final class PlayDeadService {
             this.localRotations = simulation.rotations();
             this.yaw = yaw;
             this.pitch = pitch;
-            this.sentX = Double.NaN;
         }
     }
 
@@ -165,23 +147,9 @@ public final class PlayDeadService {
     /** 由命中层调用：按采样 tick 返回服务端刚体直接写出的命中形状。 */
     @Nullable
     public static HitRig rigAt(Player player, long tick) {
-        ArrayDeque<Snapshot> deque = HISTORY.get(player.getUUID());
-        if (deque == null) {
-            return null;
-        }
-        for (Snapshot snapshot : deque) {
-            if (snapshot.tick == tick) {
-                return snapshot.rig.rig();
-            }
-        }
-        // 布娃娃睡着后不再生成新帧，但玩家仍是 PLAY_DEAD。实时查询与之后的延迟样本
-        // 必须继续使用最后一个权威姿态，不能因为“本 tick 没物理变化”回退站立 AABB。
-        Session session = SESSIONS.get(player.getUUID());
-        if (session != null && session.lastSnapshot != null
-                && tick >= session.lastSnapshot.tick) {
-            return session.lastSnapshot.rig.rig();
-        }
-        return null;
+        UUID id = player.getUUID();
+        PlayDeadHistory history = HISTORY.get(id);
+        return history == null ? null : history.at(tick, SESSIONS.containsKey(id));
     }
 
     // ------------------------------------------------------------ permission/command
@@ -297,7 +265,7 @@ public final class PlayDeadService {
         player.setShiftKeyDown(false);
         player.setJumping(false);
         player.setDeltaMovement(Vec3.ZERO);
-        snapshot(player, session, now);
+        snapshot(session, now);
         broadcastState(player, PlayDeadCapability.Phase.RAGDOLL);
         broadcastFrame(player, session, true);
     }
@@ -383,7 +351,13 @@ public final class PlayDeadService {
     }
 
     private static void tickRagdoll(ServerPlayer player, Session session, long now) {
-        if (!session.settled) {
+        if (session.settled) {
+            // 每个静止 tick 仍可被延迟命中查询命中，包括已经开始起身之后的回查。
+            session.history.hold(now);
+            if (player.position().equals(session.lastBroadcastPosition)) {
+                return;
+            }
+        } else {
             // 服务端只需低频权威姿态；单步 20 Hz 相比 3×1/60 显著降低每 tick MSPT，
             // 装死是静态姿态，客户端按收到的帧渲染，不要求 60 Hz 物理。
             session.simulation.step(PHYSICS_STEP);
@@ -398,19 +372,9 @@ public final class PlayDeadService {
             if (session.quietTicks >= SETTLE_QUIET_TICKS) {
                 session.settled = true;
             }
-            session.frameDirty = true;
+            snapshot(session, now);
         }
-        boolean moved = !roughly(session.sentX, player.getX())
-                || !roughly(session.sentY, player.getY())
-                || !roughly(session.sentZ, player.getZ());
-        if (moved) {
-            session.frameDirty = true;
-        }
-        if (session.frameDirty) {
-            snapshot(player, session, now);
-            broadcastFrame(player, session, false);
-            session.frameDirty = false;
-        }
+        broadcastFrame(player, session, false);
     }
 
     private static void tickRecovery(ServerPlayer player, PlayDeadCapability cap,
@@ -422,7 +386,7 @@ public final class PlayDeadService {
         PlayDeadRecovery.step(session.recoveryStartPositions, session.recoveryStartRotations,
                 session.restPositions, session.localPositions, session.localRotations,
                 session.anchorsX, session.anchorsY, session.anchorsZ, t);
-        snapshot(player, session, now);
+        snapshot(session, now);
         broadcastFrame(player, session, false);
         if (session.recoveryElapsed >= RECOVERY_TICKS) {
             finishRecovery(player, cap, session, now);
@@ -444,6 +408,8 @@ public final class PlayDeadService {
         cap.setNextToggleTick(now + EXIT_COOLDOWN_TICKS);
         broadcastState(player, PlayDeadCapability.Phase.ALIVE);
         SESSIONS.remove(player.getUUID());
+        // 起身动画期间的回查（TaCZ 延迟样本 / 实时查询）仍要命中历史躺姿；
+        // ALIVE 之后命中层会改用姿态分类，历史只随下一次装死或生命周期清理。
         try {
             session.simulation.close();
         } catch (RuntimeException failure) {
@@ -601,20 +567,10 @@ public final class PlayDeadService {
 
     // ------------------------------------------------------------ snapshots/network
 
-    private static void snapshot(ServerPlayer player, Session session, long tick) {
+    private static void snapshot(Session session, long tick) {
         RagdollHitRig rig = new RagdollHitRig();
         rig.write(session.localPositions, session.localRotations);
-        var snapshot = new Snapshot(tick, rig);
-        session.lastSnapshot = snapshot;
-        var deque = HISTORY.computeIfAbsent(player.getUUID(), id -> new ArrayDeque<>());
-        // 同一 tick 重复写（进入请求 + 玩家 tick）只保留最新一份。
-        if (!deque.isEmpty() && deque.peekLast().tick == tick) {
-            deque.pollLast();
-        }
-        deque.addLast(snapshot);
-        while (deque.size() > MAX_HISTORY || (!deque.isEmpty() && deque.peekFirst().tick < tick - HISTORY_TICKS)) {
-            deque.pollFirst();
-        }
+        session.history.record(tick, rig.rig());
     }
 
     private static void syncTo(ServerPlayer observer, ServerPlayer target) {
@@ -664,9 +620,13 @@ public final class PlayDeadService {
 
     private static void broadcastFrame(ServerPlayer target, Session session, boolean initial) {
         try {
+            Vec3 position = target.position();
             NetworkHandler.broadcastToVisiblePlayersAndSelf(
                     frame(target, session, initial), target);
+            session.lastBroadcastPosition = position;
         } catch (RuntimeException failure) {
+            // 末帧提交失败时不能把上次相同的实体坐标当成静止姿态已发。单人补帧不改广播基线。
+            session.lastBroadcastPosition = null;
             Kinetic.LOGGER.debug("[play dead] could not broadcast ragdoll frame for {}",
                     target.getName().getString(), failure);
         }
@@ -740,12 +700,6 @@ public final class PlayDeadService {
             case RECOVERING -> PlayDeadPhase.PLAY_DEAD_PHASE_RECOVERING;
             case ALIVE -> PlayDeadPhase.PLAY_DEAD_PHASE_ALIVE;
         };
-    }
-
-    // ------------------------------------------------------------ small math
-
-    private static boolean roughly(double a, double b) {
-        return Double.isFinite(a) && Math.abs(a - b) < 1.0e-4;
     }
 
 }

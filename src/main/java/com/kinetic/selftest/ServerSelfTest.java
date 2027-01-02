@@ -15,6 +15,10 @@ import com.kinetic.hitbox.HitPart;
 import com.kinetic.hitbox.HitRig;
 import com.kinetic.hitbox.HitRigBuilder;
 import com.kinetic.hitbox.RigTemplate;
+import com.kinetic.network.NetworkTrafficStats;
+import com.kinetic.network.protocol.ProtocolMessages;
+import com.kinetic.playdead.PlayDeadService;
+import net.minecraftforge.event.TickEvent;
 
 /**
  * 专用服务器启动自检。
@@ -716,6 +720,24 @@ public final class ServerSelfTest {
                 failed += check("装死：共享投射物窄相能命中服务端刚体", hit != null);
             }
 
+            // 独立统计消息 30，不把其他模组或玩家状态消息算作装死姿态帧。
+            var beforeIdle = playDeadTraffic();
+            for (int i = 0; i < 100; i++) {
+                player.tickCount++;
+                PlayDeadService.onPlayerTick(new TickEvent.PlayerTickEvent(TickEvent.Phase.START, player));
+            }
+            var afterIdle = playDeadTraffic();
+            long idleFrames = afterIdle.sentPackets() - beforeIdle.sentPackets();
+            long idleBytes = afterIdle.sentBytes() - beforeIdle.sentBytes();
+            log("装死静止 100 tick：" + idleFrames + " 帧 / " + idleBytes + " B");
+            failed += check("装死：静止时不重复发送、不重建刚体命中形状",
+                    idleFrames == 0 && idleBytes == 0 && PlayDeadService.rigAt(player, now + 1000) == liveRig);
+            PlayDeadService.onStartTracking(new net.minecraftforge.event.entity.player.PlayerEvent.StartTracking(
+                    player, player));
+            var afterTracking = playDeadTraffic();
+            failed += check("装死：静止后新追踪也补发一份初始帧",
+                    afterTracking.sentPackets() == afterIdle.sentPackets() + 1);
+
             float health = player.getHealth();
             player.resetDamageCooldown();
             boolean hurt = player.hurt(player.damageSources().generic(), 2.0f);
@@ -728,6 +750,14 @@ public final class ServerSelfTest {
             player.travel(net.minecraft.world.phys.Vec3.ZERO);
             failed += check("装死：击退仍推动实体且不清零外部速度",
                     Math.abs(player.getX() - oldX) + Math.abs(player.getZ() - oldZ) > 1.0e-5);
+            for (int i = 0; i < 2; i++) {
+                player.tickCount++;
+                PlayDeadService.onPlayerTick(new TickEvent.PlayerTickEvent(TickEvent.Phase.START, player));
+            }
+            var afterKnockback = playDeadTraffic();
+            failed += check("装死：静止后实体被击退只补发一次新位置",
+                    afterKnockback.sentPackets() == afterTracking.sentPackets() + 1);
+            log("装死位置变化：" + (afterKnockback.sentBytes() - afterTracking.sentBytes()) + " B");
 
             player.resetDamageCooldown();
             health = player.getHealth();
@@ -763,6 +793,7 @@ public final class ServerSelfTest {
             failed += check("装死：撤销权限立即进入自动起身（绕过切换冷却）",
                     com.kinetic.playdead.PlayDeadService.phase(player)
                             == com.kinetic.capability.PlayDeadCapability.Phase.RECOVERING);
+            var beforeRecovery = playDeadTraffic();
             for (int i = 0; i < com.kinetic.playdead.PlayDeadService.RECOVERY_TICKS; i++) {
                 player.tickCount++;
                 com.kinetic.playdead.PlayDeadService.onPlayerTick(
@@ -773,6 +804,13 @@ public final class ServerSelfTest {
                     com.kinetic.playdead.PlayDeadService.phase(player)
                             == com.kinetic.capability.PlayDeadCapability.Phase.ALIVE);
             failed += check("装死：起身完成后动作锁解除", !com.kinetic.playdead.PlayDeadService.isLocked(player));
+            failed += check("装死：起身动画保留全部 30 个权威帧",
+                    playDeadTraffic().sentPackets() == beforeRecovery.sentPackets() + PlayDeadService.RECOVERY_TICKS);
+            failed += check("装死：起身后回查仍能命中躺姿历史（不回退 AABB）",
+                    com.kinetic.playdead.PlayDeadService.rigAt(player, now)
+                            != null
+                            && com.kinetic.playdead.PlayDeadService.rigAt(player, now)
+                            .boxCount() == 15);
 
             player.setPos(20.5, 100.0, 20.5);
             player.setOnGround(true);
@@ -788,6 +826,8 @@ public final class ServerSelfTest {
             failed += check("装死：真实死亡清理状态且不回写死亡状态",
                     com.kinetic.playdead.PlayDeadService.phase(player)
                             == com.kinetic.capability.PlayDeadCapability.Phase.ALIVE);
+            failed += check("装死：真实死亡后历史已清空（回查不返回旧刚体）",
+                    com.kinetic.playdead.PlayDeadService.rigAt(player, now) == null);
         } catch (Throwable failure) {
             log("装死自检异常：" + failure);
             failure.printStackTrace();
@@ -803,6 +843,12 @@ public final class ServerSelfTest {
             level.setBlock(pos, oldBlock, 3);
         }
         return failed;
+    }
+
+    private static NetworkTrafficStats.Entry playDeadTraffic() {
+        int id = ProtocolMessages.PLAY_DEAD_FRAME_ID;
+        return NetworkTrafficStats.snapshot().entries().stream().filter(entry -> entry.messageId() == id)
+                .findFirst().orElseGet(() -> new NetworkTrafficStats.Entry(id, 0, 0, 0, 0));
     }
 
     private static net.minecraft.world.phys.Vec3 playDeadWorldPoint(

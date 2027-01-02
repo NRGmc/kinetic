@@ -45,7 +45,7 @@
 - **枪型/覆盖名**：`pistol` 保留、`rpg` 保留，其余 `rifle`/`smg`/`shotgun`/`sniper`/`dmr`/`mg`/未知类型统一为 `rifle`；按具体枪 id 的覆盖动画（如 `tac:hold$tacz:minigun`）只在当前目标模型/当前层的 `tac.animation.json` 存在这个名字时采用。
 - **头部**：服务端 `yBodyRot` 作为身体朝向，`yHeadRot − yBodyRot` 夹到 ±85° 后作为 `kinetic.head_yaw`，`-xRot` 作为 `kinetic.head_pitch`；主模型和枪械叠加都使用同一头部输入。所有动画层结束后，再像客户端 `CustomHumanoidEntity.codeAnimation` 一样把 `headPitch`/`netHeadYaw` 增量加到 `Head` 的最终旋转，避免只有引用 `kinetic.head_yaw` 的动画才转头。
 - **可见原点与偏移**：所有形状在渲染 `translate(0, 0.01, 0)` 后求值；蹲姿另加 `-0.125` 世界 Y。GD656Peek 侧倾时蹲伏偏移在侧倾外，模型 `+0.01` 在侧倾内，顺序按实际矩阵实现。
-- **缓存**：`HitPoseFactory.rigFor` 按玩家、样本 tick 和包含姿态/模型/身体与渲染朝向/枪动画/动画时间/覆盖动画时间/头部输入/爬梯垂直方向/鞘翅重建值的签名缓存几何；`PlayerPoseHistory` 每玩家最多保留与 TaCZ 相同数量的样本。每 tick 的样本采集中在 TaCZ 延迟修正开启且 TaCZ 自己的 `HitboxHelper` 更新时才发生，没有新增网络包。
+- **缓存**：`HitPoseFactory.rigFor` 按玩家、样本 tick 和包含姿态/模型/身体与渲染朝向/枪动画/动画时间/覆盖动画时间/头部输入/爬梯垂直方向/鞘翅重建值的签名缓存几何。动画资源首次求值时为关键帧通道建立时间索引；后续二分定位，只求值当前样本用到的端点。线性插值和动态表达式仍按每个样本计算。骨骼名称在模板烘焙时索引，每个通道不再重复扫描骨骼。玩家历史采样沿用上文所述的独立服务端路径，不新增网络包。
 
 ### GD656Peek 探头
 

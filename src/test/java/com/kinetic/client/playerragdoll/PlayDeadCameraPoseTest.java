@@ -2,6 +2,7 @@ package com.kinetic.client.playerragdoll;
 
 import net.minecraft.world.phys.Vec3;
 import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -30,6 +31,26 @@ class PlayDeadCameraPoseTest {
         Quaternionf tilted = new Quaternionf().rotationZ((float) Math.toRadians(30));
         var rolled = PlayDeadCameraPose.compute(0, 1, 0, tilted, 1f, 1f);
         assertTrue(Math.abs(rolled.roll()) > 20f, "头部侧倾必须反映到画面 roll: " + rolled.roll());
+    }
+
+    @Test
+    void combinedHeadRotationMapsForwardAndUpToTheViewAxes() {
+        for (Quaternionf head : new Quaternionf[]{
+                new Quaternionf().rotationYXZ(1.13f, -0.47f, 0.61f),
+                new Quaternionf().rotationYXZ(-2.8f, 1.31f, -0.93f)}) {
+            var pose = PlayDeadCameraPose.compute(0, 1, 0, head, 1f, 1f);
+            var view = new Quaternionf().rotationZ((float) Math.toRadians(pose.roll()))
+                    .rotateX((float) Math.toRadians(pose.pitch()))
+                    .rotateY((float) Math.toRadians(pose.yaw() + 180f));
+            var forward = new Vector3f(0, 0, -1).rotate(head).rotate(view);
+            var up = new Vector3f(0, 1, 0).rotate(head).rotate(view);
+            assertEquals(0f, forward.x, 1e-5f);
+            assertEquals(0f, forward.y, 1e-5f);
+            assertEquals(-1f, forward.z, 1e-5f);
+            assertEquals(0f, up.x, 1e-5f);
+            assertEquals(1f, up.y, 1e-5f);
+            assertEquals(0f, up.z, 1e-5f);
+        }
     }
 
     @Test

@@ -4,9 +4,11 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.regex.Matcher;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
@@ -29,7 +31,7 @@ final class AnimationPoseSampler {
             "(.+?)\\*\\(1-([A-Za-z0-9_.]+)\\)\\+\\(?(-?[0-9.]+)\\)?\\*([A-Za-z0-9_.]+)");
     private static final Pattern NUMBER = Pattern.compile("-?[0-9]+(\\.[0-9]+)?");
 
-    private final JsonObject animations;
+    private final Clips clips;
     private final Map<String, String> unsupported = new LinkedHashMap<>();
     /** 混合进度（{@code kinetic.prone_roll} 之类）。 */
     private double progress = 1.0;
@@ -46,7 +48,11 @@ final class AnimationPoseSampler {
     private boolean elytraStateKnown;
 
     AnimationPoseSampler(JsonObject animationFile) {
-        this.animations = animationFile;
+        this(new Clips(animationFile));
+    }
+
+    AnimationPoseSampler(Clips clips) {
+        this.clips = clips;
     }
 
     void progress(double value) {
@@ -69,7 +75,7 @@ final class AnimationPoseSampler {
     }
 
     boolean has(String animation) {
-        JsonObject all = animations.getAsJsonObject("animations");
+        JsonObject all = clips.animations.getAsJsonObject("animations");
         return all != null && all.has(animation);
     }
 
@@ -83,7 +89,7 @@ final class AnimationPoseSampler {
      * @param upstream 解析 {@code bone_rot} 时读取的上游姿态；{@code null} 表示按 0 处理
      */
     void apply(HitRigBuilder builder, String animation, double time, AnimationPoseSampler upstream) {
-        JsonObject all = animations.getAsJsonObject("animations");
+        JsonObject all = clips.animations.getAsJsonObject("animations");
         if (all == null || !all.has(animation)) {
             return;
         }
@@ -93,18 +99,19 @@ final class AnimationPoseSampler {
         }
         for (String bone : bones.keySet()) {
             // 无盒骨骼（定位器、molang 变量载体）的通道不影响受击形状，不能因其表达式失败拖垮整副 rig。
-            if (!builder.template().drivesGeometry(bone)) {
+            int index = builder.template().indexOf(bone);
+            if (index < 0 || !builder.template().drivesGeometry(index)) {
                 continue;
             }
             JsonObject channels = bones.getAsJsonObject(bone);
-            double[] rot = channel(channels, "rotation", time, upstream);
-            double[] pos = channel(channels, "position", time, upstream);
+            double[] rot = channel(animation, bone, channels, "rotation", time, upstream);
+            double[] pos = channel(animation, bone, channels, "position", time, upstream);
             if (rot != null) {
-                builder.rotate(bone, rot[0], rot[1], rot[2]);
+                builder.rotate(index, rot[0], rot[1], rot[2]);
             }
             if (pos != null) {
                 // 动画位移是模型坐标：X 镜像，Y/Z 原样。
-                builder.translate(bone, -pos[0], pos[1], pos[2]);
+                builder.translate(index, -pos[0], pos[1], pos[2]);
             }
         }
     }
@@ -116,7 +123,8 @@ final class AnimationPoseSampler {
      * 相位网格加密到 96 或 960 都只访问到同一批关键帧（实测 walk 三种密度去重后都是 20 个姿态），
      * 于是"包含所有相位"变成了空话——真实动画在关键帧之间是连续插值的，那些帧从未被覆盖。
      */
-    private double[] channel(JsonObject channels, String name, double time, AnimationPoseSampler upstream) {
+    private double[] channel(String animation, String bone, JsonObject channels, String name,
+                             double time, AnimationPoseSampler upstream) {
         if (!channels.has(name)) {
             return null;
         }
@@ -127,72 +135,77 @@ final class AnimationPoseSampler {
         if (!element.isJsonObject()) {
             return null;
         }
-        JsonObject keys = element.getAsJsonObject();
-        double best = Double.MAX_VALUE;
-        double before = Double.NaN;
-        double after = Double.NaN;
-        for (String key : keys.keySet()) {
-            double t;
-            try {
-                t = Double.parseDouble(key);
-            } catch (NumberFormatException e) {
-                continue;
-            }
-            double distance = Math.abs(t - time);
-            if (distance < best) {
-                best = distance;
-            }
-            if (t <= time && (Double.isNaN(before) || t > before)) {
-                before = t;
-            }
-            if (t >= time && (Double.isNaN(after) || t < after)) {
-                after = t;
-            }
-        }
-        if (Double.isNaN(before) && Double.isNaN(after)) {
+        Track track = clips.tracks.computeIfAbsent(new ChannelKey(animation, bone, name),
+                ignored -> Track.parse(element.getAsJsonObject()));
+        if (track.times.length == 0 || Double.isNaN(time)) {
             return null;
         }
-        if (Double.isNaN(before)) {
-            return valueAt(keys, after, upstream);
+        int index = Arrays.binarySearch(track.times, time == 0.0 ? 0.0 : time);
+        if (index >= 0) {
+            return valueAt(track.values[index], upstream);
         }
-        if (Double.isNaN(after) || before == after) {
-            return valueAt(keys, before, upstream);
+        int after = -index - 1;
+        if (after == 0) {
+            return valueAt(track.values[0], upstream);
         }
-        double[] a = valueAt(keys, before, upstream);
-        double[] b = valueAt(keys, after, upstream);
+        int before = after - 1;
+        if (after == track.times.length) {
+            return valueAt(track.values[before], upstream);
+        }
+        double[] a = valueAt(track.values[before], upstream);
+        double[] b = valueAt(track.values[after], upstream);
         if (a == null || b == null) {
             return a != null ? a : b;
         }
-        double k = (time - before) / (after - before);
+        double k = (time - track.times[before]) / (track.times[after] - track.times[before]);
         return new double[]{
                 a[0] + (b[0] - a[0]) * k,
                 a[1] + (b[1] - a[1]) * k,
                 a[2] + (b[2] - a[2]) * k};
     }
 
-    private double[] valueAt(JsonObject keys, double key, AnimationPoseSampler upstream) {
-        String name = formatKey(keys, key);
-        if (name == null) {
-            return null;
-        }
-        JsonElement value = keys.get(name);
+    private double[] valueAt(JsonElement value, AnimationPoseSampler upstream) {
         if (value.isJsonObject() && value.getAsJsonObject().has("post")) {
             value = value.getAsJsonObject().get("post");
         }
         return value.isJsonArray() ? triple(value.getAsJsonArray(), upstream) : null;
     }
 
-    private static String formatKey(JsonObject keys, double key) {
-        for (String candidate : keys.keySet()) {
-            try {
-                if (Double.compare(Double.parseDouble(candidate), key) == 0) {
-                    return candidate;
-                }
-            } catch (NumberFormatException ignored) {
-                // 非数值键（如元数据）直接跳过。
-            }
+    /** One index per read-only animation resource. Values still evaluate against the current sample. */
+    static final class Clips {
+        private final JsonObject animations;
+        private final Map<ChannelKey, Track> tracks = new ConcurrentHashMap<>();
+
+        Clips(JsonObject animations) {
+            this.animations = animations;
         }
-        return null;
+    }
+
+    private record ChannelKey(String animation, String bone, String channel) {
+    }
+
+    private record Track(double[] times, JsonElement[] values) {
+        static Track parse(JsonObject keys) {
+            Map<Double, JsonElement> sorted = new TreeMap<>();
+            for (var entry : keys.entrySet()) {
+                try {
+                    double time = Double.parseDouble(entry.getKey());
+                    if (!Double.isNaN(time)) {
+                        sorted.putIfAbsent(time == 0.0 ? 0.0 : time, entry.getValue());
+                    }
+                } catch (NumberFormatException ignored) {
+                    // Ignore non-numeric metadata, as in the original scan.
+                }
+            }
+            double[] times = new double[sorted.size()];
+            JsonElement[] values = new JsonElement[sorted.size()];
+            int index = 0;
+            for (var entry : sorted.entrySet()) {
+                times[index] = entry.getKey();
+                values[index++] = entry.getValue();
+            }
+            return new Track(times, values);
+        }
     }
 
     private double[] triple(JsonArray array, AnimationPoseSampler upstream) {

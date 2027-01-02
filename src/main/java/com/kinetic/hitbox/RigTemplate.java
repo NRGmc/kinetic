@@ -1,6 +1,8 @@
 package com.kinetic.hitbox;
 
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -17,6 +19,7 @@ public final class RigTemplate {
 
     private final String modelKey;
     private final RigBone[] bones;
+    private final Map<String, Integer> boneIndices;
     private final RigBox[] primitives;
     private final boolean[] drivesGeometry;
     private final double scaleX;
@@ -45,12 +48,15 @@ public final class RigTemplate {
         this.scaleZ = scaleZ;
         this.bones = bones.toArray(new RigBone[0]);
         this.primitives = primitives.toArray(new RigBox[0]);
+        Map<String, Integer> indices = new HashMap<>();
         for (int i = 0; i < this.bones.length; i++) {
+            indices.putIfAbsent(this.bones[i].name(), i);
             int parent = this.bones[i].parent();
             if (parent >= i) {
                 throw new IllegalArgumentException("parent must precede child: " + this.bones[i].name());
             }
         }
+        this.boneIndices = Map.copyOf(indices);
         this.drivesGeometry = new boolean[this.bones.length];
         for (RigBox box : this.primitives) {
             if (box.bone() >= this.bones.length) {
@@ -110,18 +116,17 @@ public final class RigTemplate {
 
     /** 按名字找骨骼，找不到返回 -1。 */
     public int indexOf(String name) {
-        for (int i = 0; i < bones.length; i++) {
-            if (bones[i].name().equals(name)) {
-                return i;
-            }
-        }
-        return -1;
+        return name == null ? -1 : boneIndices.getOrDefault(name, -1);
     }
 
     /** 该骨骼或其后代是否驱动任何受击盒；无几何控制骨骼的动画通道不应影响形状。 */
     public boolean drivesGeometry(String name) {
         int index = indexOf(name);
         return index >= 0 && drivesGeometry[index];
+    }
+
+    boolean drivesGeometry(int index) {
+        return drivesGeometry[index];
     }
 
     /** 是否有某个分区的原语（校验用）。 */

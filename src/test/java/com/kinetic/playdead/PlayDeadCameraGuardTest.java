@@ -122,4 +122,15 @@ class PlayDeadCameraGuardTest {
         assertTrue(finishBody.contains("catch (RuntimeException failure)"),
                 "恢复收尾的传送失败不能阻止 ALIVE 广播");
     }
+
+    @Test
+    void exitingPlayDeadClearsAccumulatedMouseDeltaBeforeUnlock() throws Exception {
+        String mouse = Files.readString(MOUSE, StandardCharsets.UTF_8);
+        int lock = mouse.indexOf("kinetic$lockPlayDeadView");
+        String body = mouse.substring(lock, Math.min(mouse.length(), lock + 1000));
+        assertTrue(body.contains("accumulatedDX = accumulatedDY = 0.0"),
+                "装死期间攒下的 mouse delta 不能在恢复后推动玩家视角");
+        assertTrue(body.contains("lastMouseEventTime = Blaze3D.getTime()"),
+                "恢复后首个鼠标 delta 不得和装死期间的累计跨度叠加");
+    }
 }

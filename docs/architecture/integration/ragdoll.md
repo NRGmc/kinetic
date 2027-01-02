@@ -16,6 +16,9 @@
 - 相机与控制权：装死与起身期间本地相机不再使用玩家实体视角，而是由 `ViewportEvent.ComputeCameraAngles` 绑定到服务端布娃娃头部刚体（index 2）的世界位姿：位置取头部中心加模型空间眼睛偏移，按头部世界朝向变换；yaw/pitch/roll 由头部朝向反解，画面随头部翻滚侧倾。20 Hz 权威帧与上一帧之间按真实时间插值（≤50 ms），避免镜头台阶。初始捕获帧只用于建立基准，不能每帧重放；否则相机会在初始躺姿和最新帧之间来回插值，表现为强烈抽搐。起身中再次按热键会发送退出/同步请求，补回可能遗漏的 `ALIVE`。`MouseHandler.turnPlayer`、`Minecraft.handleKeybinds`、`Minecraft.setScreen` 与 KINETIC 的 `InputEvent.InteractionKeyMappingTriggered` 在锁定期间分别拦截鼠标转向、原版按键（使用/攻击/丢弃/换手/背包/聊天/视角切换）和游戏内界面打开；Esc 暂停菜单保留，Alt+G 走 Forge `InputEvent.Key` 仍可请求起身。第一人称手臂/手持物在锁定期间不渲染；真实相机（RealCamera）在装死期间让位，不按活体玩家模型覆盖已绑定的头部相机。控制权只在起身最后一帧、客户端收到 `ALIVE` 后恢复。
 - 行动锁：服务端替换移动包为原地/锁定朝向，取消交互、攻击、使用、丢弃/换手、容器、破坏进度与非 `kinetic` 命名空间的 C2S 自定义负载；TaCZ 开火/换弹/近战包被挡，已预约的近战/换弹 tick 通过可选 mixin 暂停。客户端清零移动输入并取消攻击/使用预测，锁定鼠标转向和原版按键处理，阻止装死期间打开容器/背包等界面。
 - 伤害：不取消 `LivingAttack/Hurt/Damage/KnockBack/Fall`，不每 tick 清空速度，不把玩家设成死亡/旁观/睡眠；TaCZ 弹道、爆炸伤害与击退、近战、摔落继续按原版结算。
+- 静止同步：刚体停止步进且玩家实体坐标与上次成功提交广播时相同，不再发送 `PlayDeadFrame`；击退、下落等导致坐标变化时仍发送，追踪补帧与起身的 30 个权威帧不受此去重影响。命中历史仍逐 tick 记入环形窗口（当前及之前 60 tick），静止期间复用实体局部几何，位移由各 tick 的玩家姿态样本提供。起身时生成新的局部几何，不覆盖前面的躺姿。
+- 本地相机：首帧直接使用当前头部四元数，帧间继续插值，插值结束后复用当前帧计算出的相机姿态。组合朝向的侧倾按渲染视图坐标换算，起身交接的水平转向按最短角插值。锁定期间丢弃累计鼠标位移和滤波余量，避免恢复控制后回放。
+- 连接：排队的装死状态与姿态帧只在其来源仍为当前活跃 Forge 连接时应用，不依赖客户端模型同步会话接纳这些状态更新。服务端处理请求前同样核对当前连接与玩家实体；未知动作和阶段不映射成有效操作。
 - 命中形状：装死玩家的直接投射物与 TaCZ 历史/LR/通用路径使用服务端 15 个刚体的 OBB（`PLAY_DEAD`，头刚体为 HEAD）；刚体睡着后仍提供最后权威姿态，不回退 AABB。候选搜索余量 1.5 格覆盖躺姿越界；GD656Peek 侧倾在装死期间忽略，TaCZ 枪械动画不叠加。模型范围仍只有 `2_steve`/`1_alex`。
 - HUD：装死/起身期间屏幕底部显示“按 `<热键>` 站起”，热键文本来自 `PlayDeadKey.PLAY_DEAD_KEY.getTranslatedKeyMessage()`，玩家在 Minecraft 按键配置里改键后提示同步更新；起身动画中改为“正在起身中”。
 - 相机离屏复核：`analysis/playdead/make_playdead_camera_preview.py` 用同一份 `poses.json` 按 `PlayDeadCameraPose` 公式生成第一人称画面（`anim_render.py` 的固定相机分支 + 背面裁剪 + near 平面裁剪），并在左上角插入外部视角标出眼位（黄）、视轴（橙）、头部上方向（青）与逐帧 yaw/pitch；HUD 文案按客户端 overlay 模拟。产物 [相机预览](../../status/figures/kinetic-player-playdead-camera.png)。这是离线软件栅格化，不是 Minecraft 客户端截图。

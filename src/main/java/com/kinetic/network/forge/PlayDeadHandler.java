@@ -16,11 +16,17 @@ public final class PlayDeadHandler {
                                      Supplier<NetworkEvent.Context> contextSupplier) {
         var context = contextSupplier.get();
         var sender = context.getSender();
-        if (sender != null && message.action() != PlayDeadAction.PLAY_DEAD_ACTION_UNSPECIFIED) {
+        if (sender != null && message.action() != PlayDeadAction.PLAY_DEAD_ACTION_UNSPECIFIED
+                && message.action() != PlayDeadAction.UNRECOGNIZED) {
             // 这是玩家自身装死/起身的玩法控制，不属于模型同步会话；会话异常不能
             // 让玩家无法起身。主体由 Forge 的已认证 sender 决定，权限仍由服务端校验。
-            context.enqueueWork(() -> PlayDeadService.request(sender,
-                    message.action() == PlayDeadAction.PLAY_DEAD_ACTION_ENTER));
+            var connection = context.getNetworkManager();
+            context.enqueueWork(() -> {
+                if (sender.connection != null && sender.connection.connection == connection
+                        && connection.isConnected() && !sender.isRemoved()) {
+                    PlayDeadService.request(sender, message.action() == PlayDeadAction.PLAY_DEAD_ACTION_ENTER);
+                }
+            });
         }
         context.setPacketHandled(true);
     }

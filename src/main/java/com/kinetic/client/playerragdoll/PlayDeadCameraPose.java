@@ -37,7 +37,7 @@ final class PlayDeadCameraPose {
         Vector3f up = new Vector3f(0f, 1f, 0f).rotate(rotation);
         Quaternionf view0 = new Quaternionf().rotationY((yaw + 180f) * ((float) Math.PI / 180f));
         view0.premul(new Quaternionf().rotationX(pitch * ((float) Math.PI / 180f)));
-        up.rotate(view0.conjugate());
+        up.rotate(view0);
         float roll = (float) Math.toDegrees(Math.atan2(up.x, up.y));
         return new Pose(position, yaw, pitch, roll, rotation);
     }

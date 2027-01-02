@@ -66,7 +66,8 @@ public final class ClientPlayDeadRagdolls {
 
     public static void handleState(PlayDeadState message) {
         var player = Minecraft.getInstance().player;
-        if (player == null || player.connection == null) {
+        if (player == null || player.connection == null || message.subject().hasPlayerId()
+                || message.phase() == PlayDeadPhase.UNRECOGNIZED) {
             return;
         }
         int entityId = message.subject().entityId();
@@ -95,7 +96,7 @@ public final class ClientPlayDeadRagdolls {
 
     public static void handleFrame(PlayDeadFrame message) {
         var player = Minecraft.getInstance().player;
-        if (player == null || Minecraft.getInstance().level == null) {
+        if (player == null || Minecraft.getInstance().level == null || message.subject().hasPlayerId()) {
             return;
         }
         int entityId = message.subject().entityId();
@@ -285,10 +286,9 @@ public final class ClientPlayDeadRagdolls {
             return;
         }
         PlayDeadPhase phase = localPhase();
-        // 起身中再按一次也发送“退出”意图：服务端在 RECOVERING 阶段会回发当前
-        // 权威阶段/帧，用于补回客户端可能漏掉的 ALIVE；ALIVE 时则变为进入意图。
+        // 已经躺下或正在起身时都发送 EXIT；服务端重复请求只回报权威阶段，不会重新进入。
         ClientProtocolGateway.requestPlayDead(
-                phase != PlayDeadPhase.PLAY_DEAD_PHASE_RAGDOLL);
+                phase == PlayDeadPhase.PLAY_DEAD_PHASE_ALIVE);
     }
 
     // ------------------------------------------------------------ camera / control lock
@@ -342,7 +342,7 @@ public final class ClientPlayDeadRagdolls {
                     Mth.lerp(progress, position.x, eye.x),
                     Mth.lerp(progress, position.y, eye.y),
                     Mth.lerp(progress, position.z, eye.z)));
-            yaw = Mth.lerp(progress, yaw, local.getYRot());
+            yaw = Mth.rotLerp(progress, yaw, local.getYRot());
             pitch = Mth.lerp(progress, pitch, local.getXRot());
             roll = Mth.lerp(progress, roll, 0f);
             accessor.kinetic$setRotation(yaw, pitch);
